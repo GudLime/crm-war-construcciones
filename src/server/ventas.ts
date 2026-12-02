@@ -955,7 +955,7 @@ export async function crearOportunidad(
   userId: string | null = null
 ): Promise<OportunidadDto> {
   // War — el motivo se revisa contra Ajustes → Motivos de cierre; acá solo la etapa.
-  const problema = await revisarCambio(organizationId, null, { estado: datos.estado });
+  const problema = await revisarCambio(organizationId, null, { estado: datos.estado, motivoCierre: datos.motivoCierre });
   if (problema) throw new VentasError(422, "invalid_body", problema);
   const valores = await valoresOportunidad(organizationId, datos);
   let fila: typeof schema.oportunidad.$inferSelect | undefined;
@@ -992,7 +992,7 @@ export async function editarOportunidad(
     .limit(1);
   if (!previa) throw new VentasError(404, "not_found", "Esa oportunidad no existe");
   // War — el motivo se revisa contra Ajustes → Motivos de cierre; acá solo la etapa.
-  const problema = await revisarCambio(organizationId, id, { estado: datos.estado });
+  const problema = await revisarCambio(organizationId, id, { estado: datos.estado, motivoCierre: datos.motivoCierre });
   if (problema) throw new VentasError(422, "invalid_body", problema);
   const { estado, motivoCierre, ...valores } = await valoresOportunidad(
     organizationId,

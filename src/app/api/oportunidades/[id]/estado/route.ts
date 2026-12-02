@@ -28,7 +28,11 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     return apiError(e.status, e.code, e.message);
   }
   // 071 — La etapa se revisa contra el vocabulario; el motivo, contra Ajustes (arriba).
-  const problema = await revisarCambio(session.organizationId, id, { estado: body.data.estado });
+  const problema = await revisarCambio(session.organizationId, id, {
+    estado: body.data.estado,
+    // v8 — Con el motivo: sin él, «motivo obligatorio» nunca lo veía y no dejaba cerrar.
+    motivoCierre: body.data.motivoCierre,
+  });
   if (problema) return apiError(422, "invalid_body", problema);
   const fila = await cambiarEstadoOportunidad({
     organizationId: session.organizationId,
