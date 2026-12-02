@@ -108,7 +108,7 @@ jobs:
     env:
       COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
       COOLIFY_TOKEN: ${{ secrets.DEPLOY_WAR_COOLIFY_API || secrets.COOLIFY_TOKEN }}
-      COOLIFY_APP_UUID: znisfv3ruzuwspfsqcgm2vfq
+      COOLIFY_APP_UUID: lkknpzwoixxmlfxozvkwojv3
     steps:
       - name: Pedir el redeploy
         run: |
