@@ -624,6 +624,27 @@
       "when": 1795583200000,
       "tag": "0074_lector_por_rafaga",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795594000000,
+      "tag": "0075_turnos",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795604800000,
+      "tag": "0076_automatizaciones",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1795615600000,
+      "tag": "0077_plantillas_wa_y_citas",
+      "breakpoints": true
     }
   ]
 }

@@ -77,6 +77,12 @@ const prefixes = {
   reservaCupo: "rcu",
   reservaCierre: "rci",
   reservaSector: "rse",
+  // 072 — turnos de consultorio
+  turno: "tur",
+  turnoProfesional: "tpr",
+  turnoTipo: "tti",
+  turnoBloqueo: "tbl",
+  turnoOfrecido: "tof",
 } as const;
 
 export type IdKind = keyof typeof prefixes;
