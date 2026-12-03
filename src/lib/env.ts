@@ -90,6 +90,11 @@ export const envSchema = z.object({
   // por lo mismo que la de arriba: mal escrita, el despacho queda inactivo y
   // la tarjeta lo dice (server/brains/config.ts).
   BRAIN_DISPATCH_URL: z.string().optional(),
+  // War — a dónde se avisa cada cambio de estado de una oportunidad (creada,
+  // cambio, cierre, reapertura). Pensada para un webhook de Make que devuelve
+  // los eventos a Meta (Conversions API para leads). Vacía o sin https, no se
+  // manda nada. Se lee en server/integraciones/webhook-eventos.ts.
+  OPORTUNIDAD_WEBHOOK_URL: z.string().optional(),
   // 008: volumen local de adjuntos. Es el camino por defecto y el de respaldo
   // del bucket (037).
   MEDIA_DIR: z.string().default("./.dev-media"),

@@ -12,6 +12,7 @@ import {
   type AjustesVentas,
 } from "@/lib/ventas-ajustes";
 import { aplicarReglasDeEtapa } from "@/server/motor/oportunidad";
+import { avisarEventoOportunidad } from "@/server/integraciones/webhook-eventos";
 import { vocabulario } from "@/server/vocabulario";
 
 /**
@@ -92,11 +93,13 @@ export async function registrarEvento(input: {
   datos?: Record<string, unknown> | null;
 }): Promise<void> {
   const { op } = input;
+  const eventId = newId("oportunidadEvento");
+  const occurredAt = input.at ?? new Date();
   try {
     await getDb()
       .insert(schema.oportunidadEvento)
       .values({
-        id: newId("oportunidadEvento"),
+        id: eventId,
         organizationId: input.organizationId,
         oportunidadId: op.id,
         contactId: op.contactId,
@@ -116,14 +119,27 @@ export async function registrarEvento(input: {
         fuente: input.actor.fuente,
         actorUserId: input.actor.fuente === "persona" ? (input.actor.userId ?? null) : null,
         datos: input.datos ?? null,
-        occurredAt: input.at ?? new Date(),
+        occurredAt,
       });
   } catch (err) {
     console.error(
       `[historial] no se pudo registrar «${input.tipo}» de ${op.id}:`,
       err instanceof Error ? err.message : err
     );
+    return;
   }
+  // War — avisa el cambio de estado al webhook externo (Make → Meta). No
+  // espera ni lanza; sin OPORTUNIDAD_WEBHOOK_URL no hace nada.
+  avisarEventoOportunidad({
+    organizationId: input.organizationId,
+    eventId,
+    tipo: input.tipo,
+    oportunidadId: op.id,
+    estadoHasta: input.estadoHasta,
+    estadoDesde: input.estadoDesde,
+    occurredAt,
+    datos: input.datos ?? null,
+  });
 }
 
 /** Se abrió una oportunidad: su primer evento. */
