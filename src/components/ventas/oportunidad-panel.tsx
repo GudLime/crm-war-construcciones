@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   AMBIENTES,
   AVISO_PASAR_A_EMPRESA,
+  ESTADO_GANADA,
   TIPOS_CONTACTO,
   TIPOS_OPORTUNIDAD,
   etiquetaAmbientes,
@@ -140,7 +141,13 @@ export function OportunidadPanel({
 
   if (!datos) return null;
   const { tiposContacto, abierta } = datos;
-  const pasoActual = abierta ? voc.camino.indexOf(abierta.estado) : -1;
+  // v11 — Compró no es un paso: va primera entre los cierres.
+  const pasos = voc.camino.filter((e) => e !== ESTADO_GANADA);
+  const cierresDelPanel = [
+    ...(voc.camino.includes(ESTADO_GANADA) ? [ESTADO_GANADA] : []),
+    ...voc.cierres.filter((e) => !voc.camino.includes(e)),
+  ];
+  const pasoActual = abierta ? pasos.indexOf(abierta.estado) : -1;
   const aviso = avisoSinIa(tiposContacto, abierta?.tipo, Boolean(abierta));
   const Extra = enChat && abierta ? ExtraOportunidadChat : null;
 
@@ -271,12 +278,12 @@ export function OportunidadPanel({
             ) : (
               <>
                 <ol>
-                  {voc.camino.map((estado, i) => {
+                  {pasos.map((estado, i) => {
                     const hecho = pasoActual >= 0 && i < pasoActual;
                     const actual = estado === abierta.estado;
                     return (
                       <li key={estado} className="relative flex gap-3 pb-3 last:pb-0">
-                        {i < voc.camino.length - 1 && (
+                        {i < pasos.length - 1 && (
                           <span
                             className={cn(
                               "absolute left-[7px] top-4 h-full w-px",
@@ -308,9 +315,6 @@ export function OportunidadPanel({
                           )}
                         >
                           {nombreEstado(voc, estado)}
-                          {estado === "compro" && (
-                            <span className="ml-1 text-[11px] text-text-3">(cierra)</span>
-                          )}
                         </button>
                       </li>
                     );
@@ -351,13 +355,16 @@ export function OportunidadPanel({
                     {voc.ganadaEnElCierre ? voc.etiquetaCerrar : "Cerrar"}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {voc.cierres.filter((e) => !voc.camino.includes(e)).map((estado: EstadoOportunidad) => (
+                    {cierresDelPanel.map((estado: EstadoOportunidad) => (
                       <Button
                         key={estado}
                         size="sm"
                         variant="outline"
                         disabled={guardando || abierta.estado === estado}
-                        onClick={() => setEligiendoCierre(estado)}
+                        onClick={() =>
+                          // v11 — Compró no pide motivo: cierra y marca al contacto como Comprador.
+                          estado === ESTADO_GANADA ? cambiarOportunidad({ estado }) : setEligiendoCierre(estado)
+                        }
                       >
                         {nombreEstado(voc, estado)}
                       </Button>

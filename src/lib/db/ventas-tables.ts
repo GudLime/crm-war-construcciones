@@ -656,3 +656,25 @@ export const oportunidadSecundario = pgTable(
   },
   (t) => [primaryKey({ columns: [t.oportunidadId, t.userId] }), index("oportunidad_secundario_user_idx").on(t.organizationId, t.userId)]
 );
+
+/**
+ * 0079 — v11: un chat asignado a una o más personas sin oportunidad. Lo ven y
+ * lo contestan; si después se crea la oportunidad, nace con ellas.
+ */
+export const contactoResponsable = pgTable(
+  "contacto_responsable",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => contact.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    principal: boolean("principal").notNull().default(false),
+    at: timestamp("at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.contactId, t.userId] }), index("contacto_responsable_user_idx").on(t.organizationId, t.userId)]
+);

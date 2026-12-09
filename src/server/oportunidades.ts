@@ -2,11 +2,14 @@ import { asc, count, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { existeOrigen } from "@/server/origenes";
 import { origenDelPrimerMensaje } from "@/server/origen-por-mensaje";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
+import { heredarResponsablesDelChat } from "@/server/chat-asignado";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { herramientasEfectivas } from "@/lib/agent-roles";
+import { portalDelMensaje } from "@/lib/origen-por-mensaje";
 import {
+  ESTADO_GANADA,
   ESTADOS_ABIERTOS,
   MAX_AMBIENTES,
   ambientesDeTipologia,
@@ -301,6 +304,11 @@ export async function abrirOportunidad(
   }
   const contacto = await contactoDe(organizationId, contactId);
   if (!contacto) throw new VentasError(404, "not_found", "Ese contacto no existe");
+  // v11 — A un comprador la IA no le abre una: lo que escribe va a su compra.
+  // Desde un portal o un anuncio sí (la abre el sistema), y a mano, siempre.
+  if (actor.fuente === "ia" && (contacto.tiposContacto ?? []).includes("comprador")) {
+    throw new VentasError(409, "comprador", "Es un comprador: sus mensajes van a la oportunidad que compró");
+  }
   // v7 — A un contacto de la empresa no se le abre una sola: solo a mano.
   if (actor.fuente !== "persona" && (contacto.tiposContacto ?? []).includes("propio")) {
     throw new VentasError(409, "de_la_empresa", "Es un contacto de la empresa: no se le abren oportunidades solas");
@@ -321,6 +329,8 @@ export async function abrirOportunidad(
       })
       .returning();
     await registrarCreada(organizationId, nueva!, actor);
+    // v11 — Si el chat ya estaba asignado, la oportunidad nace con esas personas.
+    await heredarResponsablesDelChat(organizationId, nueva!.id, contactId);
     return await conRespuestaPrevia(organizationId, contactId, nueva!);
   } catch (err) {
     if (!esViolacionUnica(err)) throw err;
@@ -346,6 +356,8 @@ export async function registrarInteraccionDelContacto(input: {
   contactId: string;
   at: Date;
   desdeAnuncio: boolean;
+  /** v11 — El texto del mensaje: un comprador que llega de un portal abre una nueva. */
+  texto?: string | null;
 }): Promise<void> {
   const { organizationId, contactId, at } = input;
   // v7 — Los contactos de la empresa quedan fuera del embudo.
@@ -357,6 +369,29 @@ export async function registrarInteraccionDelContacto(input: {
       .set({ ultimaInteraccion: at, updatedAt: new Date() })
       .where(eq(schema.oportunidad.id, abierta.id));
     await registrarRespuesta({ organizationId, contactId, at });
+    return;
+  }
+  // v11 — Un comprador que escribe directo es una consulta o un reclamo: el
+  // mensaje va a su oportunidad comprada, que sigue cerrada. Si llega desde un
+  // portal o un anuncio, es una búsqueda nueva: se le abre otra.
+  const comprada = await ultimaComprada(organizationId, contactId);
+  if (comprada) {
+    if (input.desdeAnuncio || portalDelMensaje(input.texto)) {
+      const nueva = await abrirOportunidad(organizationId, contactId, { fuente: "sistema" }, comprada.tipo ?? "venta");
+      await getDb()
+        .update(schema.oportunidad)
+        .set({
+          ultimaInteraccion: at,
+          ...(input.desdeAnuncio && !nueva.origen ? { origen: "Meta Ads" } : {}),
+        })
+        .where(eq(schema.oportunidad.id, nueva.id));
+    } else {
+      await getDb()
+        .update(schema.oportunidad)
+        .set({ ultimaInteraccion: at, updatedAt: new Date() })
+        .where(eq(schema.oportunidad.id, comprada.id));
+    }
+    await avisarConversaciones(organizationId, contactId);
     return;
   }
   // Cambios 25/11 — En un cliente donde cada lead nace con su oportunidad (un
@@ -410,6 +445,26 @@ export async function registrarInteraccionDelContacto(input: {
   await avisarConversaciones(organizationId, contactId);
 }
 
+/** v11 — La última oportunidad comprada del contacto, si es comprador. */
+async function ultimaComprada(organizationId: string, contactId: string): Promise<FilaOportunidad | null> {
+  const contacto = await contactoDe(organizationId, contactId);
+  if (!(contacto?.tiposContacto ?? []).includes("comprador")) return null;
+  const [op] = await getDb()
+    .select()
+    .from(schema.oportunidad)
+    .where(
+      scoped(
+        schema.oportunidad.organizationId,
+        organizationId,
+        eq(schema.oportunidad.contactId, contactId),
+        eq(schema.oportunidad.estado, ESTADO_GANADA)
+      )
+    )
+    .orderBy(desc(schema.oportunidad.cerradaAt), desc(schema.oportunidad.updatedAt))
+    .limit(1);
+  return op ?? null;
+}
+
 export async function avisarConversaciones(organizationId: string, contactId: string) {
   const convs = await getDb()
     .select({ id: schema.conversation.id })
@@ -442,7 +497,8 @@ export async function cambiarTiposContacto(input: {
   const contacto = await contactoDe(organizationId, contactId);
   if (!contacto) throw new VentasError(404, "not_found", "Ese contacto no existe");
   const antes = tiposValidos(contacto.tiposContacto);
-  const pedidos = tiposValidos(input.tipos).filter((t) => fuente === "persona" || t !== "propio");
+  // La IA no marca «De la empresa» ni «Comprador» (v11: eso sale de cerrar como Compró o a mano).
+  const pedidos = tiposValidos(input.tipos).filter((t) => fuente === "persona" || (t !== "propio" && t !== "comprador"));
   const despues = fuente === "ia" ? tiposValidos([...antes, ...pedidos]) : pedidos;
   if (despues.join() === antes.join()) return { changed: false, tipos: antes };
   await getDb()
@@ -495,7 +551,13 @@ export async function aplicarClasificacionIa(input: {
     });
   }
   if (input.oportunidad) {
-    await abrirOportunidad(input.organizationId, input.contactId, { fuente: "ia" }, input.oportunidad);
+    try {
+      await abrirOportunidad(input.organizationId, input.contactId, { fuente: "ia" }, input.oportunidad);
+    } catch (err) {
+      // v11 — Un comprador (o uno de la empresa) no recibe una abierta por la IA.
+      if (err instanceof VentasError && (err.code === "comprador" || err.code === "de_la_empresa")) return;
+      throw err;
+    }
     await avisarConversaciones(input.organizationId, input.contactId);
   }
 }

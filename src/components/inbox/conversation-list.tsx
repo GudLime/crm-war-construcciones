@@ -593,6 +593,12 @@ export function ConversationList({
                               />
                             </span>
                           ) : null}
+                          {/* v11 — Compró: el chat sigue abierto para consultas y reclamos. */}
+                          {c.contact.comprador && (
+                            <span className="shrink-0 rounded bg-success-tint px-1 py-px text-[10px] font-semibold uppercase leading-[14px] tracking-wide text-success-text">
+                              Comprador
+                            </span>
+                          )}
                         </span>
                         <span
                           className={cn(
