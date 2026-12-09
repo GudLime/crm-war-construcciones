@@ -569,6 +569,7 @@ export async function ingestInboundMessage(input: {
       contactId: contact.id,
       at: waTimestamp,
       desdeAnuncio: Boolean(input.anuncio),
+      texto: input.text,
     });
   } catch (err) {
     console.warn(

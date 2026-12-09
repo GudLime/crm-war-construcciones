@@ -103,7 +103,22 @@ function tarjeta(f: Fila, edificios: Map<string, EdificioCorto>): TarjetaAsignac
 
 const sinIds = <T extends { edificioIds: string[] }>({ edificioIds: _e, ...resto }: T) => resto;
 
-export async function leerAsignaciones(organizationId: string, edificioId: string | null): Promise<AsignacionesDto> {
+/**
+ * v11 — Cuántas sin asignar trae la mesa de una vez. Antes eran las 300 más
+ * VIEJAS (con las importadas, las nuevas quedaban afuera); ahora son las más
+ * nuevas primero, y «Mostrar más» pide el doble.
+ */
+export const POR_PAGINA_ASIGNACIONES = 300;
+const MAXIMO_ASIGNACIONES = 5000;
+
+export async function leerAsignaciones(
+  organizationId: string,
+  edificioId: string | null,
+  limite: number = POR_PAGINA_ASIGNACIONES,
+  /** «Más viejas primero» en la mesa: trae las más viejas. */
+  viejasPrimero = false
+): Promise<AsignacionesDto> {
+  const hasta = Math.max(1, Math.min(MAXIMO_ASIGNACIONES, Math.floor(limite) || POR_PAGINA_ASIGNACIONES));
   const db = getDb();
   const tz = await businessTimezone(organizationId);
   const [listaEdificios, gente, config, regla] = await Promise.all([
@@ -119,16 +134,35 @@ export async function leerAsignaciones(organizationId: string, edificioId: strin
   const edificios = new Map(listaEdificios.map((e) => [e.id, e]));
   const delEdificio = (t: { edificioIds: string[] }) => !edificioId || t.edificioIds.includes(edificioId);
 
-  const sinAsignarFilas = (await db.execute(sql`
-    select ${columnasTarjeta(organizationId)}
-    from ${schema.oportunidad} o
-    left join ${schema.contact} c on c.id = o.contact_id
-    where o.organization_id = ${organizationId}
+  // El filtro de edificio va en la consulta: si no, se cortaba antes de filtrar.
+  const sinAsignarDonde = sql`o.organization_id = ${organizationId}
       and o.responsable_user_id is null and o.responsable_ia = false
       and o.estado in ${abiertas}
-    order by o.created_at asc
-    limit ${LIMITE_TARJETAS}
-  `)) as unknown as Fila[];
+      ${
+        edificioId
+          ? sql`and (o.edificio_id = ${edificioId} or exists (
+              select 1 from ${schema.oportunidadEdificio} oe
+              where oe.organization_id = ${organizationId} and oe.oportunidad_id = o.id and oe.edificio_id = ${edificioId}))`
+          : sql``
+      }`;
+  const [sinAsignarFilas, totales] = await Promise.all([
+    db.execute(sql`
+      select ${columnasTarjeta(organizationId)}
+      from ${schema.oportunidad} o
+      left join ${schema.contact} c on c.id = o.contact_id
+      where ${sinAsignarDonde}
+      order by o.created_at ${viejasPrimero ? sql.raw("asc") : sql.raw("desc")}
+      limit ${hasta}
+    `) as unknown as Promise<Fila[]>,
+    db.execute(sql`
+      select count(*)::int as total,
+        greatest(0, extract(epoch from ((now() at time zone 'UTC') - min(o.created_at))) / 60)::float as mas_vieja
+      from ${schema.oportunidad} o
+      where ${sinAsignarDonde}
+    `) as unknown as Promise<Fila[]>,
+  ]);
+  const totalSinAsignar = Number(totales[0]?.total ?? 0);
+  const masViejaMin = totales[0]?.mas_vieja == null ? null : Math.round(Number(totales[0].mas_vieja));
 
   const automaticasFilas = (await db.execute(sql`
     select * from (
@@ -249,9 +283,12 @@ export async function leerAsignaciones(organizationId: string, edificioId: strin
     vendedores,
     edificios: listaEdificios,
     tope: TOPE_CARGA,
+    // v11 — Cuántas hay en total y hasta cuántas se trajeron.
+    totalSinAsignar,
+    limite: hasta,
     resumen: {
-      sinAsignar: sinAsignar.length,
-      masViejaMin: sinAsignar[0]?.esperaMin ?? null,
+      sinAsignar: totalSinAsignar,
+      masViejaMin,
       automaticasHoy: automaticas.filter((a) => Date.parse(a.asignadaAt) >= inicio).length,
     },
   };

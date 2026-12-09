@@ -61,6 +61,11 @@ export function contactoVisible(a: Alcance, col: AnyPgColumn): SQL | undefined {
     where cv.organization_id = ${a.organizationId}
       and cv.contact_id = ${col}
       and cv.tomada_por_user_id = ${a.userId}
+  ) or exists (
+    select 1 from ${schema.contactoResponsable} cr
+    where cr.organization_id = ${a.organizationId}
+      and cr.contact_id = ${col}
+      and cr.user_id = ${a.userId}
   ))`;
 }
 
@@ -91,14 +96,27 @@ export function contactoDeResponsables(a: Alcance, col: AnyPgColumn, pedido: str
           )})
         ))
     )`);
+    // v11 — El chat asignado sin oportunidad.
+    partes.push(sql`exists (
+      select 1 from ${schema.contactoResponsable} cr
+      where cr.organization_id = ${a.organizationId}
+        and cr.contact_id = ${col}
+        and cr.user_id in (${sql.join(
+          personas.map((p) => sql`${p}`),
+          sql`, `
+        )})
+    )`);
   }
   if (ids.includes("sin")) {
-    partes.push(sql`not exists (
+    partes.push(sql`(not exists (
       select 1 from ${schema.oportunidad} o
       where o.organization_id = ${a.organizationId}
         and o.contact_id = ${col}
         and o.responsable_user_id is not null
-    )`);
+    ) and not exists (
+      select 1 from ${schema.contactoResponsable} cr
+      where cr.organization_id = ${a.organizationId} and cr.contact_id = ${col}
+    ))`);
   }
   return partes.length === 1 ? partes[0] : sql`(${sql.join(partes, sql` or `)})`;
 }
@@ -149,7 +167,21 @@ export async function puedeVerContacto(a: Alcance, contactId: string | null | un
       )
     )
     .limit(1);
-  return Boolean(tomada);
+  if (tomada) return true;
+  // v11 — O un chat asignado a esta persona sin oportunidad.
+  const [asignado] = await getDb()
+    .select({ userId: schema.contactoResponsable.userId })
+    .from(schema.contactoResponsable)
+    .where(
+      scoped(
+        schema.contactoResponsable.organizationId,
+        a.organizationId,
+        eq(schema.contactoResponsable.contactId, contactId),
+        eq(schema.contactoResponsable.userId, a.userId)
+      )
+    )
+    .limit(1);
+  return Boolean(asignado);
 }
 
 export async function contactoDeConversacion(organizationId: string, conversationId: string): Promise<string | null> {

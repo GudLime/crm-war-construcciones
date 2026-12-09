@@ -33,6 +33,9 @@ import { cn } from "@/lib/utils";
  */
 
 type Grupo = { userId: string; nombre: string; ids: string[] };
+/** v11 — Las sin asignar que se traen por tanda. */
+const POR_TANDA = 300;
+
 type Aviso = { texto: string; id: number };
 
 const TONO_ESPERA = { normal: "text-text-3", ambar: "text-warning-text", rojo: "text-danger-text" } as const;
@@ -259,17 +262,22 @@ export function AsignacionesClient() {
   const arrastradas = useRef<string[]>([]);
   // Pila de deshacer de la sesión: cada entrada, una operación (una o varias).
   const pila = useRef<Cambio[][]>([]);
+  /** v3 — Ordenar por llegada: de más nueva a más vieja, o al revés. */
+  const [orden, setOrden] = useState<"nuevas" | "viejas">("nuevas");
+  /** v11 — Cuántas sin asignar se traen («Mostrar más» suma otra tanda). */
+  const [limite, setLimite] = useState(POR_TANDA);
 
   const cargar = useCallback(async () => {
-    const q = edificio ? `?edificio=${encodeURIComponent(edificio)}` : "";
-    const res = await fetch(`/api/asignaciones${q}`).catch(() => null);
+    const q = new URLSearchParams({ limite: String(limite), orden });
+    if (edificio) q.set("edificio", edificio);
+    const res = await fetch(`/api/asignaciones?${q.toString()}`).catch(() => null);
     if (!res?.ok) {
       setError("No se pudo cargar la mesa. Probá de nuevo.");
       return;
     }
     setError(null);
     setData((await res.json()) as AsignacionesDto);
-  }, [edificio]);
+  }, [edificio, limite, orden]);
 
   useEffect(() => {
     void cargar();
@@ -295,8 +303,6 @@ export function AsignacionesClient() {
     return () => window.clearTimeout(t);
   }, [pulso]);
 
-  /** v3 — Ordenar por llegada: de más nueva a más vieja, o al revés. */
-  const [orden, setOrden] = useState<"nuevas" | "viejas">("nuevas");
   useEffect(() => {
     try {
       const o = window.localStorage.getItem("vocero:asignaciones:orden");
@@ -597,7 +603,7 @@ export function AsignacionesClient() {
               <div role="tablist" className="inline-flex rounded-full border border-border p-0.5 text-[12.5px]">
                 {(
                   [
-                    ["sin", `Sin asignar · ${data?.sinAsignar.length ?? 0}`],
+                    ["sin", `Sin asignar · ${data?.totalSinAsignar ?? data?.sinAsignar.length ?? 0}`],
                     ["auto", `Asignadas automáticamente · ${data?.automaticas.length ?? 0}`],
                   ] as const
                 ).map(([k, t]) => (
@@ -676,6 +682,16 @@ export function AsignacionesClient() {
                     />
                   );
                 })
+              )}
+              {/* v11 — La mesa trae una tanda; el resto, con «Mostrar más». */}
+              {data && pestana === "sin" && data.sinAsignar.length < data.totalSinAsignar && (
+                <button
+                  type="button"
+                  onClick={() => setLimite((l) => l + POR_TANDA)}
+                  className="w-full rounded-lg border border-dashed border-border py-2 text-[12.5px] font-medium text-text-2 hover:bg-accent hover:text-foreground"
+                >
+                  Mostrar más ({data.totalSinAsignar - data.sinAsignar.length} más)
+                </button>
               )}
             </div>
 

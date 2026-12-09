@@ -1,6 +1,7 @@
 import { asc, count, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
+import { heredarResponsablesDelChat } from "@/server/chat-asignado";
 import { unidadesDeOportunidades } from "@/server/motor/interes";
 import { completarColumnasDe } from "@/server/motor/sincronizar";
 import { motivoDesconocido, motivoValido } from "@/server/motivos-cierre";
@@ -1004,6 +1005,8 @@ export async function crearOportunidad(
   }
   await registrarCreada(organizationId, fila!, { fuente: "persona", userId });
   await reemplazarInteres(organizationId, fila!.id, interesPedido(datos, valores.edificioId));
+  // v11 — Sin responsable elegido, toma a las personas que ya tenían el chat.
+  await heredarResponsablesDelChat(organizationId, fila!.id, fila!.contactId);
   return oportunidadConNombres(organizationId, fila!.id);
 }
 
