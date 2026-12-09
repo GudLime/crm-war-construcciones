@@ -116,6 +116,14 @@ export function estadosDeTipo(tipo: string): { value: EstadoTarea; label: string
         { value: "listo", label: "Atendió" },
         { value: "no_responde", label: "No atendió" },
       ];
+    // v11 — Una visita o una reunión se cierra diciendo si vino.
+    case "visita":
+    case "reunion":
+      return [
+        { value: "realizar", label: "Pendiente" },
+        { value: "listo", label: "Vino" },
+        { value: "no_responde", label: "No vino" },
+      ];
     case "mensaje":
     case "correo":
       return [
@@ -232,6 +240,8 @@ export const AVISO_PASAR_A_EMPRESA =
 
 export const TIPOS_CONTACTO = [
   { value: "cliente", label: "Cliente" },
+  /** v11 — Compró: su chat sigue abierto y sus mensajes van a la oportunidad comprada. */
+  { value: "comprador", label: "Comprador" },
   { value: "proveedor", label: "Proveedor" },
   { value: "inquilino", label: "Inquilino" },
   { value: "inmobiliaria", label: "Inmobiliaria" },
@@ -294,6 +304,9 @@ export type Situacion = "abiertas" | "cerradas";
 export function situacionDe(estado: EstadoOportunidad): Situacion {
   return ESTADOS_ABIERTOS_LISTA.includes(estado) ? "abiertas" : "cerradas";
 }
+
+/** v11 — La ganada: se elige en «Cerrar», no como un paso más del camino. */
+export const ESTADO_GANADA: EstadoOportunidad = "compro";
 
 /** El camino principal, en orden: lo que muestra el panel como pasos. */
 export const CAMINO_OPORTUNIDAD: readonly EstadoOportunidad[] = [

@@ -182,6 +182,9 @@ export type AsignacionesDto = {
   vendedores: VendedorAsignacion[];
   edificios: EdificioCorto[];
   tope: number;
+  /** v11 — Las sin asignar que hay en total (la lista trae hasta `limite`, las más nuevas primero). */
+  totalSinAsignar: number;
+  limite: number;
   resumen: { sinAsignar: number; masViejaMin: number | null; automaticasHoy: number };
 };
 

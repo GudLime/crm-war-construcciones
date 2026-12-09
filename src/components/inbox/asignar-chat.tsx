@@ -63,6 +63,8 @@ export function MenuAsignarChat({
   const [datos, setDatos] = useState<EquipoDto | null>(null);
   const [elegidos, setElegidos] = useState<Responsables>({ principal: null, secundarios: [] });
   const [creando, setCreando] = useState<Destino | null>(null);
+  // v11 — Sin oportunidad: primero se pregunta si crearla.
+  const [preguntando, setPreguntando] = useState<Destino | null>(null);
   const [error, setError] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null);
 
@@ -72,7 +74,7 @@ export function MenuAsignarChat({
 
   // Se cierra al tocar afuera o con Escape (mientras no haya ventana abierta).
   useEffect(() => {
-    if (creando) return;
+    if (creando || preguntando) return;
     const fuera = (e: MouseEvent) => {
       if (!caja.current?.contains(e.target as Node)) onCerrar();
     };
@@ -83,7 +85,7 @@ export function MenuAsignarChat({
       document.removeEventListener("mousedown", fuera);
       document.removeEventListener("keydown", esc);
     };
-  }, [creando, onCerrar]);
+  }, [creando, preguntando, onCerrar]);
 
   async function elegir(d: Destino) {
     setError(null);
@@ -91,7 +93,9 @@ export function MenuAsignarChat({
     if (res?.status === 409) {
       const cuerpo = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
       if (cuerpo?.error?.code === "sin_oportunidad") {
-        setCreando(d);
+        // Al agente se le asigna siempre con una oportunidad: directo a crearla.
+        if (d.userId === AGENTE) setCreando(d);
+        else setPreguntando(d);
         return;
       }
     }
@@ -101,6 +105,35 @@ export function MenuAsignarChat({
     }
     onHecho(`Asignada a ${d.nombre}`);
     onCerrar();
+  }
+
+  async function soloElChat(d: Destino) {
+    setError(null);
+    const res = await asignar(contactId, { userId: d.userId, secundarios: d.secundarios, soloChat: true });
+    if (!res?.ok) {
+      setError(await mensaje(res));
+      return;
+    }
+    onHecho(`Chat asignado a ${d.nombre}`);
+    onCerrar();
+  }
+
+  if (preguntando && !creando) {
+    return (
+      <Ventana
+        titulo="¿Crear la oportunidad?"
+        detalle={`${nombre} no tiene una oportunidad abierta. Se puede asignar solo el chat a ${preguntando.nombre}: si después se crea la oportunidad, nace con esas personas.`}
+        onCerrar={onCerrar}
+      >
+        {error && <p className="text-[12.5px] text-destructive">{error}</p>}
+        <div className="mt-2 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => void soloElChat(preguntando)}>
+            No, solo el chat
+          </Button>
+          <Button onClick={() => setCreando(preguntando)}>Sí, crearla</Button>
+        </div>
+      </Ventana>
+    );
   }
 
   if (creando) {

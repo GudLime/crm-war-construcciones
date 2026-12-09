@@ -3,7 +3,8 @@ import { apiError, parseBody, withAdmin } from "@/lib/api";
 import { ASIGNAR_A_IA } from "@/lib/asignacion";
 import { MAX_AMBIENTES } from "@/lib/ventas";
 import { VentasError } from "@/server/ventas";
-import { abrirOportunidad, oportunidadAbierta, sumarInteres } from "@/server/oportunidades";
+import { abrirOportunidad, avisarConversaciones, oportunidadAbierta, sumarInteres } from "@/server/oportunidades";
+import { asignarChat } from "@/server/chat-asignado";
 import { cambiarResponsable, cambiarSecundarios } from "@/server/responsables";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,8 @@ const cuerpoSchema = z.object({
   userId: z.string().min(1),
   /** v10 — Otras personas que la supervisan (responsables secundarios). */
   secundarios: z.array(z.string().min(1).max(60)).max(20).optional(),
+  /** v11 — Sin oportunidad abierta, asignar solo el chat (sin crear una). */
+  soloChat: z.boolean().optional(),
   /** Si el contacto no tiene una abierta: la que se crea al asignar. */
   crear: z
     .object({
@@ -29,7 +32,8 @@ const cuerpoSchema = z.object({
  * v7 — Desde la Bandeja (clic derecho en un chat, solo el admin): asigna la
  * oportunidad abierta del contacto a una persona o al agente (v10: con
  * secundarios). Sin abierta y sin `crear`, 409 `sin_oportunidad`: la
- * pantalla pide tipo, edificio y tipología (opcionales) y vuelve a llamar.
+ * pantalla pregunta si crearla (v11): sí → pide tipo, edificio y tipología
+ * (opcionales) y vuelve con `crear`; no → vuelve con `soloChat`.
  */
 export const POST = withAdmin(async (session, req: Request, ctx: Params) => {
   const { id: contactId } = await ctx.params;
@@ -38,6 +42,17 @@ export const POST = withAdmin(async (session, req: Request, ctx: Params) => {
   const org = session.organizationId;
   try {
     let op = await oportunidadAbierta(org, contactId);
+    if (!op && body.data.soloChat) {
+      // v11 — El chat solo: lo ven y lo contestan; si después se crea la
+      // oportunidad, nace con estas personas. El agente no tiene chats sueltos.
+      if (body.data.userId === ASIGNAR_A_IA) {
+        return apiError(422, "invalid_body", "Al agente se le asigna con una oportunidad");
+      }
+      const ok = await asignarChat(org, contactId, body.data.userId, body.data.secundarios ?? []);
+      if (!ok) return apiError(422, "invalid_body", "Alguna de esas personas no es del equipo");
+      await avisarConversaciones(org, contactId);
+      return Response.json({ oportunidadId: null, soloChat: true });
+    }
     if (!op) {
       if (!body.data.crear) {
         return apiError(409, "sin_oportunidad", "Este contacto no tiene una oportunidad abierta");

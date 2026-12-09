@@ -114,7 +114,7 @@ export async function listConversations(
       r.preview,
       sinEmbudo ? null : r.stageName,
       aAnuncioDeLista(r.anuncio),
-      aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt)
+      aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt, (r.contact.tiposContacto ?? []).includes("comprador"))
     )
   );
 }
@@ -196,6 +196,7 @@ export function serializeConversation(
       name: contact.name,
       phone: contact.phone,
       deLaEmpresa: (contact.tiposContacto ?? []).includes("propio"),
+      comprador: (contact.tiposContacto ?? []).includes("comprador"),
     },
     stageName,
     oportunidad,
