@@ -33,7 +33,7 @@ import {
 } from "@/lib/oportunidades-lista";
 import type { OrigenDto } from "@/lib/origenes";
 import { cn } from "@/lib/utils";
-import { etiquetaAmbientes } from "@/lib/ventas";
+import { ESTADO_GANADA, etiquetaAmbientes } from "@/lib/ventas";
 import { useVocabulario } from "@/components/vocabulario";
 import { enFrase, nombreEstado, opcionesEstado } from "@/lib/vocabulario";
 import type { OportunidadDto } from "@/server/ventas";
@@ -759,7 +759,11 @@ function Pipeline({
   onMover?: (id: string, estado: OportunidadDto["estado"]) => void;
 }) {
   const voc = useVocabulario();
-  const columnas = columnasPipeline(filas, voc.camino);
+  // v11 — Compró se elige en «Cerrar»: no es una columna a la que se arrastre.
+  const columnas = columnasPipeline(
+    filas,
+    voc.camino.filter((e) => e !== ESTADO_GANADA)
+  );
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
   /** Cuántas tarjetas se ven en cada columna (las demás, con «Mostrar más»). */

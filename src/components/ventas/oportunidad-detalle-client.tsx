@@ -61,8 +61,10 @@ import { SugeridasParaEstaEtapa } from "@/components/ventas/sugeridas";
 import { cn } from "@/lib/utils";
 import { colorDeEtapa } from "@/lib/colores-etapa";
 import { ResultadoLlamada } from "./resultado-llamada";
+import { VentanaTarea } from "./ventana-tarea";
 import { MarcaIa } from "./tareas-client";
 import {
+  ESTADO_GANADA,
   TIPOS_CONTACTO,
   TIPOS_OPORTUNIDAD,
   TIPOS_TAREA,
@@ -741,10 +743,16 @@ function BarraConCierreAparte({
   onCambiar: (e: EstadoOportunidad, motivo?: string | null) => Promise<boolean | void>;
 }) {
   const voc = useVocabulario();
-  const camino = voc.camino;
-  const cierres = voc.cierres.filter((e) => !camino.includes(e));
-  const indice = camino.indexOf(estado);
-  const perdida = cierres.includes(estado);
+  // v11 — Compró no es un paso del camino: se elige en «Cerrar», primera.
+  const camino = voc.camino.filter((e) => e !== ESTADO_GANADA);
+  const cierres = [
+    ...(voc.camino.includes(ESTADO_GANADA) ? [ESTADO_GANADA] : []),
+    ...voc.cierres.filter((e) => !voc.camino.includes(e)),
+  ];
+  const ganada = estado === ESTADO_GANADA;
+  const indice = ganada ? camino.length : camino.indexOf(estado);
+  const perdida = !ganada && cierres.includes(estado);
+  const cerrada = ganada || perdida;
   const [eligiendo, setEligiendo] = useState<EstadoOportunidad | null>(null);
 
   return (
@@ -797,13 +805,21 @@ function BarraConCierreAparte({
               aria-haspopup="menu"
               className={cn(
                 "flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border px-3.5 text-[13.5px] font-medium transition-colors",
-                perdida
-                  ? "border-transparent bg-danger-tint font-semibold text-danger-text"
-                  : "border-border bg-card text-text-2 hover:bg-accent hover:text-foreground"
+                ganada
+                  ? "border-transparent bg-success-tint font-semibold text-success-text"
+                  : perdida
+                    ? "border-transparent bg-danger-tint font-semibold text-danger-text"
+                    : "border-border bg-card text-text-2 hover:bg-accent hover:text-foreground"
               )}
             >
-              {perdida ? <X className="size-3.5 shrink-0" /> : <Flag className="size-3.5 shrink-0" />}
-              <span className="whitespace-nowrap">{perdida ? nombreEstado(voc, estado) : voc.etiquetaCerrar}</span>
+              {ganada ? (
+                <Check className="size-3.5 shrink-0" />
+              ) : perdida ? (
+                <X className="size-3.5 shrink-0" />
+              ) : (
+                <Flag className="size-3.5 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">{cerrada ? nombreEstado(voc, estado) : voc.etiquetaCerrar}</span>
               <ChevronDown className="size-3.5 shrink-0 opacity-70" />
             </button>
           )}
@@ -818,7 +834,9 @@ function BarraConCierreAparte({
                   marcado={cierre === estado}
                   onClick={() => {
                     cerrar();
-                    setEligiendo(cierre);
+                    // v11 — Compró no pide motivo: cierra y marca al contacto como Comprador.
+                    if (cierre === ESTADO_GANADA) void onCambiar(cierre);
+                    else setEligiendo(cierre);
                   }}
                 >
                   {nombreEstado(voc, cierre)}
@@ -1161,6 +1179,35 @@ function Timeline({
   );
 }
 
+/**
+ * v11 — Qué botones lleva una tarea en Próximos pasos según su tipo. Sin
+ * `estado`, el botón abre la ventana (enviar o programar se hace ahí).
+ */
+function accionesDeTarea(
+  tipo: string
+): { texto: string; estado?: "listo" | "no_responde"; principal?: boolean; ayuda?: string }[] {
+  switch (tipo) {
+    case "mensaje":
+      return [
+        { texto: "Enviar ahora", principal: true, ayuda: "Abre la tarea para revisar el mensaje y mandarlo" },
+        { texto: "Programar", ayuda: "Abre la tarea para elegir la hora" },
+      ];
+    case "correo":
+      return [{ texto: "Enviar", principal: true, ayuda: "Abre la tarea para revisar el mail y mandarlo" }];
+    case "visita":
+    case "reunion":
+      return [
+        { texto: "Vino", estado: "listo", principal: true },
+        { texto: "No vino", estado: "no_responde", ayuda: "No vino (cuenta como intento)" },
+      ];
+    default:
+      return [
+        { texto: "Hecha", estado: "listo", principal: true },
+        { texto: "No respondió", estado: "no_responde", ayuda: "La hice y no respondió (cuenta como intento)" },
+      ];
+  }
+}
+
 function ProximoFila({
   paso,
   onMarcar,
@@ -1171,6 +1218,8 @@ function ProximoFila({
   onCambio: () => void | Promise<void>;
 }) {
   const esTarea = paso.clase === "tarea";
+  // v11 — Clic en la tarea: la ventana de Tareas, para editarla.
+  const [abierta, setAbierta] = useState(false);
   const Icono = esTarea ? ICONO_TAREA[paso.tarea.tipo] : CalendarClock;
   const titulo = esTarea ? paso.tarea.titulo : "Reunión";
   const detalle = esTarea
@@ -1195,10 +1244,18 @@ function ProximoFila({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <p className="inline-flex items-center gap-1.5 text-[14px] font-semibold">
-            {esTarea && paso.tarea.creadaPor === "ia" && <MarcaIa />}
-            {titulo}
-          </p>
+          {esTarea ? (
+            <button
+              type="button"
+              onClick={() => setAbierta(true)}
+              className="inline-flex items-center gap-1.5 text-left text-[14px] font-semibold hover:underline"
+            >
+              {paso.tarea.creadaPor === "ia" && <MarcaIa />}
+              {titulo}
+            </button>
+          ) : (
+            <p className="inline-flex items-center gap-1.5 text-[14px] font-semibold">{titulo}</p>
+          )}
           {paso.at && (
             <time dateTime={paso.at} className="text-[12px] font-semibold text-brand-ink">
               {cuandoFalta(paso.at)}
@@ -1225,24 +1282,29 @@ function ProximoFila({
                 Responder en Bandeja
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => void onMarcar(paso.tarea, "listo")}
-              className="inline-flex h-[26px] items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[12px] font-medium text-text-2 hover:bg-accent hover:text-foreground"
-            >
-              <Check className="size-3.5" /> Hecha
-            </button>
-            <button
-              type="button"
-              onClick={() => void onMarcar(paso.tarea, "no_responde")}
-              title="La hice y no respondió (cuenta como intento)"
-              className="h-[26px] rounded-full px-2.5 text-[12px] text-text-3 hover:bg-accent hover:text-foreground"
-            >
-              No respondió
-            </button>
+            {/* v11 — Los botones según el tipo de tarea. */}
+            {accionesDeTarea(paso.tarea.tipo).map((a) => (
+              <button
+                key={a.texto}
+                type="button"
+                title={a.ayuda}
+                onClick={() => (a.estado ? void onMarcar(paso.tarea, a.estado) : setAbierta(true))}
+                className={
+                  a.principal
+                    ? "inline-flex h-[26px] items-center gap-1 rounded-full border border-border bg-card px-2.5 text-[12px] font-medium text-text-2 hover:bg-accent hover:text-foreground"
+                    : "h-[26px] rounded-full px-2.5 text-[12px] text-text-3 hover:bg-accent hover:text-foreground"
+                }
+              >
+                {a.principal && a.estado === "listo" && <Check className="size-3.5" />}
+                {a.texto}
+              </button>
+            ))}
           </div>
         )}
       </div>
+      {abierta && esTarea && (
+        <VentanaTarea tareaId={paso.tarea.id} onCerrar={() => setAbierta(false)} onCambio={onCambio} />
+      )}
     </li>
   );
 }

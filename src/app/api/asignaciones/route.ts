@@ -6,8 +6,12 @@ export const dynamic = "force-dynamic";
 
 /** La mesa de reparto: sin asignar, automáticas de las últimas 24 h y vendedores. `?edificio=` filtra. */
 export const GET = withAdmin(async (session, req: Request) => {
-  const edificio = new URL(req.url).searchParams.get("edificio")?.trim() || null;
-  return Response.json(await leerAsignaciones(session.organizationId, edificio));
+  const url = new URL(req.url);
+  const edificio = url.searchParams.get("edificio")?.trim() || null;
+  // v11 — `?limite=` para «Mostrar más».
+  const limite = Number(url.searchParams.get("limite") ?? "") || undefined;
+  const viejas = url.searchParams.get("orden") === "viejas";
+  return Response.json(await leerAsignaciones(session.organizationId, edificio, limite, viejas));
 });
 
 /** Asigna en lote `{ oportunidadIds, userId }`; devuelve `cambios` para deshacer. */

@@ -7,7 +7,14 @@ export type ConversationDto = {
   /** 014: canal de la conversacion, para el distintivo de la bandeja. */
   channel: Channel;
   /** v7 — `deLaEmpresa`: el contacto es de la empresa (tipo «propio»): fuera de los flujos. */
-  contact: { id: string; name: string; phone: string | null; deLaEmpresa?: boolean };
+  contact: {
+    id: string;
+    name: string;
+    phone: string | null;
+    deLaEmpresa?: boolean;
+    /** v11 — Compró: su chat no se archiva y lleva el badge «Comprador». */
+    comprador?: boolean;
+  };
   stageName: string | null;
   /**
    * v8 — La oportunidad del contacto (la abierta, o la última cerrada): su

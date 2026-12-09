@@ -1,9 +1,9 @@
 import { cerrarTareasDeDerivacion } from "@/server/derivaciones-cierre";
-import { and, desc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { ESTADOS_ABIERTOS, estaAbierta, type EstadoOportunidad } from "@/lib/ventas";
+import { ESTADO_GANADA, ESTADOS_ABIERTOS, estaAbierta, type EstadoOportunidad } from "@/lib/ventas";
 import {
   AJUSTES_VENTAS_POR_DEFECTO,
   MOTIVO_SIN_RESPUESTA,
@@ -147,6 +147,16 @@ function segundosEntre(desde: Date, hasta: Date): number {
   return Math.max(0, Math.round((hasta.getTime() - desde.getTime()) / 1000));
 }
 
+/** v11 — El contacto pasa a ser Comprador (si ya lo era, nada). */
+export async function marcarComprador(organizationId: string, contactId: string): Promise<void> {
+  await getDb().execute(sql`
+    update ${schema.contact}
+    set tipos_contacto = array_append(tipos_contacto, 'comprador'), updated_at = now()
+    where organization_id = ${organizationId} and id = ${contactId}
+      and not ('comprador' = any(tipos_contacto))
+  `);
+}
+
 /**
  * Cambia el estado y deja el evento. Devuelve la fila nueva (o la misma si
  * no cambió nada), `null` si no existe.
@@ -230,6 +240,11 @@ export async function cambiarEstadoOportunidad(input: {
     segundosEnEstadoAnterior: segundosEntre(op.estadoDesde, at),
     intentosSinRespuesta: tipo === "cerrada" ? op.intentosSinRespuesta : null,
   });
+  // v11 — Cerrar como Compró marca al contacto como Comprador: su chat sigue
+  // abierto y lo que escriba directo va a esta oportunidad.
+  if (input.destino === ESTADO_GANADA && fila.contactId) {
+    await marcarComprador(input.organizationId, fila.contactId);
+  }
   // 070 — Reglas de etapa del motor (Reservó → la unidad, Reservado). Con un
   // solo vinculado se aplica sola; con varios, la pantalla pregunta. Sin
   // configuración del cliente no hace nada; nunca lanza.

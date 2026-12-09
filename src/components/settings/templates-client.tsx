@@ -668,14 +668,27 @@ function textoEstado(estado: "" | "guardando" | "guardado" | "error", reposo: st
  */
 function VariablesGlobales({ mapeo, onGuardado }: { mapeo: string[]; onGuardado: (m: string[]) => void }) {
   const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
-  // Se muestran los números en uso y uno más, hasta el máximo.
-  const usados = Math.min(MAX_VARIABLES, Math.max(3, mapeo.length + 1));
-  const filas = Array.from({ length: usados }, (_, i) => mapeo[i] ?? "");
+  // v11 — Cuántos números hay: los guardados (al menos 3); «Agregar variable»
+  // suma uno y «Quitar» saca el último. Se guardan todos, también los «A mano».
+  const [cantidad, setCantidad] = useState(() => Math.min(MAX_VARIABLES, Math.max(3, mapeo.length)));
+  useEffect(() => {
+    setCantidad((c) => Math.min(MAX_VARIABLES, Math.max(c, mapeo.length)));
+  }, [mapeo.length]);
+  const filas = Array.from({ length: cantidad }, (_, i) => mapeo[i] ?? "");
 
   async function guardar(i: number, valor: string) {
     const sig = [...filas];
     sig[i] = valor;
-    while (sig.length && !sig[sig.length - 1]) sig.pop();
+    await enviar(sig);
+  }
+
+  async function quitarUltima() {
+    const sig = filas.slice(0, -1);
+    setCantidad(sig.length);
+    await enviar(sig);
+  }
+
+  async function enviar(sig: string[]) {
     setEstado("guardando");
     const res = await fetch("/api/templates/variables", {
       method: "PUT",
@@ -710,6 +723,21 @@ function VariablesGlobales({ mapeo, onGuardado }: { mapeo: string[]; onGuardado:
           />
         </div>
       ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={cantidad >= MAX_VARIABLES}
+          onClick={() => setCantidad((c) => Math.min(MAX_VARIABLES, c + 1))}
+        >
+          <Plus className="size-3.5" /> Agregar variable
+        </Button>
+        {cantidad > 1 && (
+          <Button size="sm" variant="ghost" onClick={() => void quitarUltima()}>
+            Quitar {`{{${cantidad}}}`}
+          </Button>
+        )}
+      </div>
       <p className="text-xs text-muted-foreground">
         Si una plantilla usa un número para otra cosa, cambialo solo en esa plantilla.
       </p>
