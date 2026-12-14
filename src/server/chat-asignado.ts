@@ -6,11 +6,22 @@ import { scoped } from "@/lib/db/tenant";
  * v11 — Un chat asignado a una o más personas SIN oportunidad: lo ven y lo
  * contestan (ver `acceso.ts`). Si después se crea la oportunidad, nace con
  * esas personas: la principal primero y las demás como secundarias.
+ *
+ * v14 — También a la IA (`"ia"`), como un operador más: contesta ese chat
+ * (ver `dispatch/encolar.ts`) y la oportunidad que se cree nace a su cargo.
  */
+
+const IA = "ia";
 
 export type ResponsablesDelChat = { principal: string | null; secundarios: string[] };
 
 export async function responsablesDelChat(organizationId: string, contactId: string): Promise<ResponsablesDelChat> {
+  const [c] = await getDb()
+    .select({ chatIa: schema.contact.chatIa })
+    .from(schema.contact)
+    .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
+    .limit(1);
+  if (c?.chatIa) return { principal: IA, secundarios: [] };
   const filas = await getDb()
     .select({ userId: schema.contactoResponsable.userId, principal: schema.contactoResponsable.principal })
     .from(schema.contactoResponsable)
@@ -27,6 +38,19 @@ export async function asignarChat(
   secundarios: readonly string[]
 ): Promise<boolean> {
   const db = getDb();
+  // v14 — A la IA: el chat queda suyo (sin personas).
+  if (principal === IA) {
+    const hecho = await db
+      .update(schema.contact)
+      .set({ chatIa: true, updatedAt: new Date() })
+      .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
+      .returning({ id: schema.contact.id });
+    if (!hecho.length) return false;
+    await db
+      .delete(schema.contactoResponsable)
+      .where(scoped(schema.contactoResponsable.organizationId, organizationId, eq(schema.contactoResponsable.contactId, contactId)));
+    return true;
+  }
   const equipo = new Set(
     (
       await db
@@ -43,6 +67,8 @@ export async function asignarChat(
     .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
     .limit(1);
   if (!contacto) return false;
+  // A personas: la IA deja de tener el chat.
+  await db.update(schema.contact).set({ chatIa: false }).where(eq(schema.contact.id, contactId));
   await db
     .delete(schema.contactoResponsable)
     .where(scoped(schema.contactoResponsable.organizationId, organizationId, eq(schema.contactoResponsable.contactId, contactId)));
@@ -89,6 +115,7 @@ export async function heredarResponsablesDelChat(
     if (!op) return;
     // Import diferido: responsables → tareas → sugerencias no vuelve a cargar este módulo.
     const { cambiarResponsable, cambiarSecundarios } = await import("@/server/responsables");
+    // Con la IA a cargo del chat, la oportunidad nace a cargo de la IA.
     if (await cambiarResponsable(organizationId, oportunidadId, chat.principal, null)) {
       if (chat.secundarios.length) await cambiarSecundarios(organizationId, oportunidadId, chat.secundarios);
     }

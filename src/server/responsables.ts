@@ -113,6 +113,11 @@ export async function aplicarResponsable(input: {
     .where(input.soloSiSinNadie ? and(delOp, isNull(o.responsableUserId), eq(o.responsableIa, false)) : delOp)
     .returning();
   if (!fila) return null;
+  // v14 — Si la oportunidad pasa a una persona, la IA deja de tener el chat
+  // (no vuelve a contestar cuando la oportunidad se cierre).
+  if (userId && !ia && fila.contactId) {
+    await db.update(schema.contact).set({ chatIa: false }).where(eq(schema.contact.id, fila.contactId));
+  }
   // 0078 — v10: el nuevo principal deja de ser secundario; con el agente no hay secundarios.
   if (ia || userId) {
     await db

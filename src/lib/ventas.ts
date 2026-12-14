@@ -258,21 +258,22 @@ export function tiposValidos(raw: readonly unknown[] | null | undefined): TipoCo
 }
 
 /**
- * v4 — Quién atiende la IA (decidido 24/11), según la oportunidad:
- * - con una oportunidad abierta, solo si es de Venta (o sin tipo);
- * - sin oportunidad, si el contacto no es Proveedor, Propio ni Inmobiliaria
- *   (pregunta el motivo y sigue con sus reglas).
- * Alquiler e Inmobiliaria los atiende una persona.
+ * v14 — Quién atiende la IA: lo que tiene asignado, como cualquier operador
+ * (decidido 14/12; antes, v4, contestaba todo lo de Venta sin mirar a quién
+ * estaba asignado).
+ * - con oportunidades abiertas, si alguna está a cargo de la IA;
+ * - sin oportunidad abierta, si el chat está asignado a la IA.
+ * Un contacto de la empresa nunca (se corta antes); la pausa y el traspaso a
+ * una persona, tampoco.
  */
 export function iaAtiende(input: {
   tipos: readonly string[];
-  oportunidadAbierta: { tipo: string | null } | null;
+  oportunidadesAbiertas: readonly { responsableIa: boolean }[];
+  chatIa: boolean;
 }): boolean {
-  if (input.oportunidadAbierta) {
-    const t = input.oportunidadAbierta.tipo;
-    return t == null || t === "venta";
-  }
-  return !input.tipos.some((t) => t === "proveedor" || t === "propio" || t === "inmobiliaria");
+  if (input.tipos.includes("propio")) return false;
+  if (input.oportunidadesAbiertas.length > 0) return input.oportunidadesAbiertas.some((o) => o.responsableIa);
+  return input.chatIa;
 }
 
 /** Abiertas = la oportunidad sigue viva (puede haber una por edificio). */

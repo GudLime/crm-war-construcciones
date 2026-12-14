@@ -64,12 +64,11 @@ export async function despacharAlCerebro(
       .limit(1);
     if (!perfil?.enabled) return;
 
-    // v4 — Quién atiende la IA, según la oportunidad: con una abierta, solo si
-    // es de Venta; sin oportunidad, si no es Proveedor, Propio ni Inmobiliaria.
-    // Alquiler e Inmobiliaria los atiende una persona. Cuando clasifica la
-    // propia IA, el turno en curso termina y el corte llega en el siguiente.
+    // v14 — La IA es un operador más: contesta solo lo que tiene asignado (la
+    // oportunidad abierta a su cargo o, sin oportunidad, el chat). Si se le
+    // asigna un chat, contesta desde el próximo mensaje; si se le saca, deja.
     const [contacto] = await getDb()
-      .select({ tiposContacto: schema.contact.tiposContacto })
+      .select({ tiposContacto: schema.contact.tiposContacto, chatIa: schema.contact.chatIa })
       .from(schema.contact)
       .where(
         and(
@@ -78,8 +77,8 @@ export async function despacharAlCerebro(
         )
       )
       .limit(1);
-    const [abierta] = await getDb()
-      .select({ tipo: schema.oportunidad.tipo })
+    const abiertas = await getDb()
+      .select({ responsableIa: schema.oportunidad.responsableIa })
       .from(schema.oportunidad)
       .where(
         and(
@@ -87,9 +86,16 @@ export async function despacharAlCerebro(
           eq(schema.oportunidad.contactId, conv.contactId),
           inArray(schema.oportunidad.estado, [...ESTADOS_ABIERTOS])
         )
-      )
-      .limit(1);
-    if (!iaAtiende({ tipos: contacto?.tiposContacto ?? [], oportunidadAbierta: abierta ?? null })) return;
+      );
+    if (
+      !iaAtiende({
+        tipos: contacto?.tiposContacto ?? [],
+        oportunidadesAbiertas: abiertas,
+        chatIa: contacto?.chatIa ?? false,
+      })
+    ) {
+      return;
+    }
 
     // 025 — El despacho anota qué entrante lo provoca: es lo que le debe al
     // cerebro, aunque después la conversación tenga una respuesta.
