@@ -414,6 +414,8 @@ export const conversation = pgTable(
      */
     tomadaPorUserId: text("tomada_por_user_id").references(() => user.id, { onDelete: "set null" }),
     tomadaAt: timestamp("tomada_at"),
+    /** 0080 — v12: archivada a mano en la Bandeja; un mensaje nuevo la desarchiva. */
+    archivadaAt: timestamp("archivada_at"),
     lastInboundAt: timestamp("last_inbound_at"),
     lastMessageAt: timestamp("last_message_at"),
     unreadCount: integer("unread_count").notNull().default(0),

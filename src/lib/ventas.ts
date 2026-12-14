@@ -305,6 +305,18 @@ export function situacionDe(estado: EstadoOportunidad): Situacion {
   return ESTADOS_ABIERTOS_LISTA.includes(estado) ? "abiertas" : "cerradas";
 }
 
+/**
+ * v12 — Una oportunidad cerrada hace menos de 1 hora no se reabre: el «gracias»
+ * o la repregunta del cliente llega a la Bandeja y la oportunidad sigue cerrada.
+ */
+export const SIN_REABRIR_MS = 60 * 60 * 1000;
+
+export function cerradaRecien(cerradaAt: Date | null | undefined, at: Date): boolean {
+  if (!cerradaAt) return false;
+  const pasado = at.getTime() - cerradaAt.getTime();
+  return pasado >= 0 && pasado < SIN_REABRIR_MS;
+}
+
 /** v11 — La ganada: se elige en «Cerrar», no como un paso más del camino. */
 export const ESTADO_GANADA: EstadoOportunidad = "compro";
 

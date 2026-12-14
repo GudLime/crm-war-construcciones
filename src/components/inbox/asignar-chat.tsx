@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { ListaResponsables } from "@/components/ventas/selector-responsables";
 import { AGENTE, personasACargo, type Responsables } from "@/lib/responsables-multiples";
 import { Select } from "@/components/ui/select";
@@ -52,6 +54,9 @@ export function MenuAsignarChat({
   y,
   onCerrar,
   onHecho,
+  conversationId,
+  archivada = false,
+  puedeAsignar = true,
 }: {
   contactId: string;
   nombre: string;
@@ -59,6 +64,11 @@ export function MenuAsignarChat({
   y: number;
   onCerrar: () => void;
   onHecho: (texto: string) => void;
+  /** v12 — Para «Archivar» / «Desarchivar» (cualquiera del equipo). */
+  conversationId?: string;
+  archivada?: boolean;
+  /** Asignar es solo del admin; archivar, de todos. */
+  puedeAsignar?: boolean;
 }) {
   const [datos, setDatos] = useState<EquipoDto | null>(null);
   const [elegidos, setElegidos] = useState<Responsables>({ principal: null, secundarios: [] });
@@ -69,8 +79,24 @@ export function MenuAsignarChat({
   const caja = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    void cargarResponsables().then(setDatos);
-  }, []);
+    if (puedeAsignar) void cargarResponsables().then(setDatos);
+  }, [puedeAsignar]);
+
+  async function archivar() {
+    if (!conversationId) return;
+    setError(null);
+    const res = await fetch(`/api/conversations/${conversationId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ archivada: !archivada }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setError("No se pudo archivar. Revisá la conexión.");
+      return;
+    }
+    onHecho(archivada ? "Chat desarchivado" : "Chat archivado");
+    onCerrar();
+  }
 
   // Se cierra al tocar afuera o con Escape (mientras no haya ventana abierta).
   useEffect(() => {
@@ -168,22 +194,40 @@ export function MenuAsignarChat({
     <div
       ref={caja}
       role="dialog"
-      aria-label={`Asignar el chat de ${nombre}`}
-      style={{ left: Math.min(x, window.innerWidth - 270), top: Math.min(y, window.innerHeight - 360) }}
+      aria-label={`El chat de ${nombre}`}
+      style={{ left: Math.min(x, window.innerWidth - 270), top: Math.min(y, window.innerHeight - (puedeAsignar ? 400 : 80)) }}
       className="fixed z-50 w-[260px] rounded-xl border border-border-strong bg-popover p-1.5 text-popover-foreground shadow-xl"
     >
-      <p className="kicker px-2 pb-1 pt-1 text-text-3">Asignar a…</p>
-      {!datos && <p className="px-2 py-1.5 text-[13px] text-text-3">Cargando…</p>}
-      {datos && (
-        <ListaResponsables valor={elegidos} equipo={datos.responsables} agente={datos.agente} onCambio={setElegidos} />
+      {puedeAsignar && (
+        <>
+          <p className="kicker px-2 pb-1 pt-1 text-text-3">Asignar a…</p>
+          {!datos && <p className="px-2 py-1.5 text-[13px] text-text-3">Cargando…</p>}
+          {datos && (
+            <ListaResponsables valor={elegidos} equipo={datos.responsables} agente={datos.agente} onCambio={setElegidos} />
+          )}
+          {datos && (
+            <div className="mt-1 flex justify-end border-t px-1 pt-1.5">
+              <Button size="sm" disabled={!destino} onClick={() => destino && void elegir(destino)}>
+                Asignar
+              </Button>
+            </div>
+          )}
+        </>
       )}
       {error && <p className="px-2 py-1.5 text-[12px] text-destructive">{error}</p>}
-      {datos && (
-        <div className="mt-1 flex justify-end border-t px-1 pt-1.5">
-          <Button size="sm" disabled={!destino} onClick={() => destino && void elegir(destino)}>
-            Asignar
-          </Button>
-        </div>
+      {/* v12 — Archivar, debajo de la asignación. */}
+      {conversationId && (
+        <button
+          type="button"
+          onClick={() => void archivar()}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent",
+            puedeAsignar && "mt-1.5 border-t pt-2"
+          )}
+        >
+          {archivada ? <ArchiveRestore className="size-3.5 text-text-3" /> : <Archive className="size-3.5 text-text-3" />}
+          {archivada ? "Desarchivar" : "Archivar"}
+        </button>
       )}
     </div>,
     document.body

@@ -30,7 +30,7 @@ import {
 } from "./helpers";
 import { QuoteBlock } from "./quote-block";
 import { TemplateSender } from "./template-sender";
-import { validarImagenAdjunta } from "@/lib/imagen-adjunta";
+import { validarArchivoSoltado, validarImagenAdjunta } from "@/lib/imagen-adjunta";
 import { EmojiPicker } from "./emoji-picker";
 import { insertAtSelection } from "@/lib/emojis";
 import { VoiceRecorder, type NotaGrabada } from "./voice-recorder";
@@ -281,10 +281,11 @@ export function Composer({
       return;
     }
     if (!textoLibre) {
-      setError("La ventana está cerrada: no se puede adjuntar una imagen. Solo sale una plantilla.");
+      setError("La ventana está cerrada: no se puede adjuntar un archivo. Solo sale una plantilla.");
       return;
     }
-    const result = validarImagenAdjunta(files, origen);
+    // v12 — Soltado, también un PDF; pegado, solo imágenes (como antes).
+    const result = origen === "drop" ? validarArchivoSoltado(files) : validarImagenAdjunta(files, origen);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -312,7 +313,7 @@ export function Composer({
     return (
       <div
         role="region"
-        aria-label="Chat: adjuntar imagen"
+        aria-label="Chat: soltá una imagen o un PDF para adjuntarlo"
         // 061 — El hilo con su compositor es una tarjeta en escritorio. El
         // fondo (con sus dibujos) es de la tarjeta: hilo y compositor van
         // transparentes encima, así los dibujos no se cortan entre los dos.
@@ -355,7 +356,7 @@ export function Composer({
             className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-brand bg-brand-tint p-4"
           >
             <p className="rounded-md bg-background px-4 py-3 text-center text-sm font-semibold text-brand-ink shadow-sm">
-              Suelta la imagen para adjuntarla
+              Soltá la imagen o el PDF para adjuntarlo
             </p>
           </div>
         )}

@@ -508,6 +508,11 @@ export const ventasAjustes = pgTable("ventas_ajustes", {
   asignacionActiva: boolean("asignacion_activa").notNull().default(false),
   /** 0051 — Edificio → id de usuario o "ia". Lo que no está, queda sin asignar. */
   asignacionPorEdificio: jsonb("asignacion_por_edificio").$type<Record<string, string>>().notNull().default({}),
+  /** 0080 — v12: las reglas de asignación (origen y/o edificio → destino), en orden. */
+  asignacionReglas: jsonb("asignacion_reglas")
+    .$type<{ origenes: string[]; edificios: string[]; destino: string }[]>()
+    .notNull()
+    .default([]),
   /** 0058 — Dirección de la oficina: la ubicación de las reuniones formales. */
   direccionOficina: text("direccion_oficina").notNull().default(""),
   /** 0059 — Si ya se cargaron las plantillas de tareas de fábrica. */
