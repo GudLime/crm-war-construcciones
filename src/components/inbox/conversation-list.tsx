@@ -7,7 +7,7 @@ import { colorDeEtapa } from "@/lib/colores-etapa";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useEffect, useRef, useState } from "react";
-import { Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
+import { Archive, Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { ChannelBadge } from "@/components/channel-badge";
@@ -119,7 +119,14 @@ export function ConversationList({
 }) {
   const [query, setQuery] = useState("");
   // v7 — Clic derecho: «Asignar a…».
-  const [menuAsignar, setMenuAsignar] = useState<{ contactId: string; nombre: string; x: number; y: number } | null>(null);
+  const [menuAsignar, setMenuAsignar] = useState<{
+    contactId: string;
+    nombre: string;
+    x: number;
+    y: number;
+    conversationId: string;
+    archivada: boolean;
+  } | null>(null);
   // v10 — El aviso va al formato global (arriba, centrado).
   const avisar = useAvisoGuardado();
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
@@ -132,6 +139,8 @@ export function ConversationList({
   const [soloAnuncios, setSoloAnuncios] = useState(false);
   // v7 — Solo los contactos de la empresa.
   const [soloEmpresa, setSoloEmpresa] = useState(false);
+  // v12 — Los archivados a mano solo se ven con este filtro.
+  const [soloArchivados, setSoloArchivados] = useState(false);
   const [menuFiltros, setMenuFiltros] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   // El menú se cierra al hacer clic fuera o con Escape.
@@ -228,6 +237,7 @@ export function ConversationList({
   // 052 — A la ventana le quedan 2 h o menos.
   const venciendo = inInbox.filter(porVencer);
   const deLaEmpresa = inInbox.filter((c) => c.contact.deLaEmpresa);
+  const archivados = inInbox.filter((c) => c.archivada);
   // Lo del menú «Filtrar» se aplica antes de las pestañas: «Todas» y «No
   // leídas» cuentan dentro de lo filtrado.
   const filtrado = inInbox.filter(
@@ -235,7 +245,9 @@ export function ConversationList({
       (!soloPorVencer || porVencer(c)) &&
       (!soloAnuncios || c.anuncio !== null) &&
       (!soloEmpresa || Boolean(c.contact.deLaEmpresa)) &&
-      (!soloNoLeidas || c.unreadCount > 0)
+      (!soloNoLeidas || c.unreadCount > 0) &&
+      // v12 — Un chat archivado sale de la Bandeja; con el filtro, solo esos.
+      Boolean(c.archivada) === soloArchivados
   );
   const unreadCount = inInbox.filter((c) => c.unreadCount > 0).length;
   const cerrados = filtrado.filter((c) => c.oportunidad?.archivada);
@@ -251,6 +263,7 @@ export function ConversationList({
     (soloPorVencer ? 1 : 0) +
     (soloAnuncios ? 1 : 0) +
     (soloEmpresa ? 1 : 0) +
+    (soloArchivados ? 1 : 0) +
     (soloNoLeidas ? 1 : 0);
   function limpiarFiltros() {
     setSoloNoLeidas(false);
@@ -258,6 +271,7 @@ export function ConversationList({
     setSoloPorVencer(false);
     setSoloAnuncios(false);
     setSoloEmpresa(false);
+    setSoloArchivados(false);
   }
   // Con un solo canal encendido no hay bandejas que distinguir: ni marca en
   // los renglones ni filtro. La pantalla queda exactamente como antes de 014.
@@ -469,7 +483,20 @@ export function ConversationList({
                     <span className="font-mono text-[11px] text-text-3">{deLaEmpresa.length}</span>
                   </label>
                 )}
-                {stages.length === 0 && venciendo.length === 0 && deAnuncios.length === 0 && deLaEmpresa.length === 0 && nFiltros === 0 && (
+                {(archivados.length > 0 || soloArchivados) && (
+                  <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={soloArchivados}
+                      onChange={(e) => setSoloArchivados(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <Archive className="size-3.5 text-text-3" />
+                    <span className="flex-1">Archivados</span>
+                    <span className="font-mono text-[11px] text-text-3">{archivados.length}</span>
+                  </label>
+                )}
+                {stages.length === 0 && venciendo.length === 0 && deAnuncios.length === 0 && deLaEmpresa.length === 0 && archivados.length === 0 && nFiltros === 0 && (
                   <p className="text-[13px] text-text-3">Todavía no hay nada por qué filtrar.</p>
                 )}
                 {nFiltros > 0 && (
@@ -498,6 +525,7 @@ export function ConversationList({
               <FiltroPuesto texto="De anuncios" onQuitar={() => setSoloAnuncios(false)} />
             )}
             {soloEmpresa && <FiltroPuesto texto="De la empresa" onQuitar={() => setSoloEmpresa(false)} />}
+            {soloArchivados && <FiltroPuesto texto="Archivados" onQuitar={() => setSoloArchivados(false)} />}
             {soloNoLeidas && <FiltroPuesto texto="No leídas" onQuitar={() => setSoloNoLeidas(false)} />}
           </div>
         )}
@@ -506,6 +534,7 @@ export function ConversationList({
       {menuAsignar && (
         <MenuAsignarChat
           {...menuAsignar}
+          puedeAsignar={admin}
           onCerrar={() => setMenuAsignar(null)}
           onHecho={(t) => {
             avisar(t);
@@ -547,14 +576,18 @@ export function ConversationList({
                   )}
                   <button
                     onClick={() => onSelect(c.id)}
-                    onContextMenu={
-                      admin
-                        ? (e) => {
-                            e.preventDefault();
-                            setMenuAsignar({ contactId: c.contact.id, nombre: c.contact.name, x: e.clientX, y: e.clientY });
-                          }
-                        : undefined
-                    }
+                    // v7 — Clic derecho: asignar (el admin). v12 — Y archivar (todos).
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenuAsignar({
+                        contactId: c.contact.id,
+                        nombre: c.contact.name,
+                        x: e.clientX,
+                        y: e.clientY,
+                        conversationId: c.id,
+                        archivada: Boolean(c.archivada),
+                      });
+                    }}
                     // 055 — Cuál está abierta, para Alt+J/K y los lectores de pantalla.
                     aria-current={active ? "true" : undefined}
                     className={cn(

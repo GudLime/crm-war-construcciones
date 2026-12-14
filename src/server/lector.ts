@@ -16,6 +16,7 @@ import {
   sumarInteres,
 } from "@/server/oportunidades";
 import { resolverOrigen } from "@/server/origenes";
+import { asignarPorReglas } from "@/server/asignacion";
 import { vocabulario } from "@/server/vocabulario";
 
 /**
@@ -188,6 +189,8 @@ export async function leerConversacion(organizationId: string, conversationId: s
         if (origen) cambios.origen = origen;
         if (Object.keys(cambios).length) {
           await db.update(schema.oportunidad).set({ ...cambios, updatedAt: new Date() }).where(eq(schema.oportunidad.id, op.id));
+          // v12 — Con el origen del portal, puede tocarle a alguien (reglas).
+          await asignarPorReglas(organizationId, op.id);
         }
         if (edificio && !op.edificios.length) await sumarInteres(organizationId, op.id, [edificio.id], []);
         console.log(`[lector] ${conversationId}: ${portal}${edificio ? ` · ${edificio.nombre}` : ""} (reglas)`);
@@ -285,7 +288,10 @@ export async function leerConversacion(organizationId: string, conversationId: s
   let subio: string | null = null;
   if (voc.inmobiliario) {
     const ahora = (await estadoComercialDelContacto(organizationId, conv.contactId))?.abierta;
-    const destino = ahora ? etapaQueSube(ahora.estado, r.data.etapa) : null;
+    let destino = ahora ? etapaQueSube(ahora.estado, r.data.etapa) : null;
+    // v12 — Sale de Recibido recién cuando le escribimos (un operador o el
+    // agente): que el cliente escriba solo no alcanza para «En charlas».
+    if (destino && !(await leEscribimos(organizationId, conv.contactId))) destino = null;
     if (ahora && destino) {
       await cambiarEstadoOportunidad({
         organizationId,
@@ -309,4 +315,22 @@ export async function pendientesDelLector(): Promise<number> {
     .from(schema.conversation)
     .where(isNotNull(schema.conversation.lectorPendienteDesde));
   return f?.n ?? 0;
+}
+
+/** v12 — Si alguien nuestro (un operador o el agente) ya le escribió al contacto. */
+async function leEscribimos(organizationId: string, contactId: string): Promise<boolean> {
+  const [m] = await getDb()
+    .select({ id: schema.message.id })
+    .from(schema.message)
+    .innerJoin(schema.conversation, eq(schema.conversation.id, schema.message.conversationId))
+    .where(
+      and(
+        eq(schema.conversation.organizationId, organizationId),
+        eq(schema.conversation.contactId, contactId),
+        eq(schema.conversation.isTest, false),
+        eq(schema.message.direction, "out")
+      )
+    )
+    .limit(1);
+  return Boolean(m);
 }

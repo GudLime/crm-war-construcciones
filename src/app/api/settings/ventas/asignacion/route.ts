@@ -3,23 +3,26 @@ import { asignacionSchema } from "@/lib/asignacion";
 import { AsignacionError, guardarAsignacion, leerAsignacion } from "@/server/asignacion";
 import { listarResponsables, nombreDelAgente } from "@/server/responsables";
 import { listarEdificios } from "@/server/ventas";
+import { listarOrigenes } from "@/server/origenes";
 
 export const dynamic = "force-dynamic";
 
-/** 0051 — Ajustes → Ventas: a quién va cada lead de Meta según el edificio. */
+/** 0051 — Ajustes → Ventas: la asignación automática. v12 — Reglas por origen y/o edificio. */
 export const GET = withAdmin(async (session) => {
   const org = session.organizationId;
-  const [asignacion, edificios, equipo, agente] = await Promise.all([
+  const [asignacion, edificios, equipo, agente, origenes] = await Promise.all([
     leerAsignacion(org),
     listarEdificios(org),
     listarResponsables(org),
     nombreDelAgente(org),
+    listarOrigenes(org),
   ]);
   return Response.json({
     asignacion,
     edificios: edificios.map((e) => ({ id: e.id, nombre: e.nombre })),
     equipo,
     agente,
+    origenes: origenes.map((o) => o.nombre),
   });
 });
 

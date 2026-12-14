@@ -98,8 +98,8 @@ await page.getByText(NAME).first().click();
 const box = page.getByPlaceholder("Escribe una respuesta");
 await box.waitFor({ timeout: 20000 });
 
-const zona = page.getByRole("region", { name: "Chat: adjuntar imagen" });
-const aviso = page.getByText("Suelta la imagen para adjuntarla");
+const zona = page.getByRole("region", { name: "Chat: soltá una imagen o un PDF para adjuntarlo" });
+const aviso = page.getByText("Soltá la imagen o el PDF para adjuntarlo");
 const quitar = page.getByRole("button", { name: "Quitar adjunto" });
 const pie = page.getByPlaceholder("Pie del adjunto (opcional)…");
 const alerta = page.locator('p[role="alert"]');
@@ -160,11 +160,15 @@ await quitar.click();
 await soltar("imagen", box, "sobre-campo.png");
 ok("soltar sobre el campo también", await until(async () => (await page.getByText("sobre-campo.png").count()) === 1, 5000));
 
-console.log("\n== Lo que no sirve no pisa nada ==");
+console.log("\n== v12 — Un PDF también se adjunta ==");
 await soltar("pdf");
-ok("un PDF avisa", (await alerta.innerText()).includes("JPEG, PNG o WebP"));
+ok("un PDF queda adjunto", await until(async () => (await page.getByText("doc.pdf").count()) === 1, 5000));
+await soltar("imagen", box, "sobre-campo.png");
+ok("y otra imagen lo reemplaza", await until(async () => (await page.getByText("sobre-campo.png").count()) === 1, 5000));
+
+console.log("\n== Lo que no sirve no pisa nada ==");
 await soltar("dos");
-ok("dos a la vez avisa", (await alerta.innerText()).includes("Arrastra una imagen a la vez"));
+ok("dos a la vez avisa", (await alerta.innerText()).includes("Arrastrá un archivo a la vez"));
 await soltar("grande");
 ok("más de 5 MB avisa", (await alerta.innerText()).includes("5 MB"));
 ok(

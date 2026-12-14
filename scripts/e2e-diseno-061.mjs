@@ -131,8 +131,8 @@ try {
         desborde: document.documentElement.scrollWidth > window.innerWidth,
         // 063 — El fondo con dibujos es de la tarjeta del chat; el compositor
         // va transparente encima.
-        dibujos: css(document.querySelector('[aria-label="Chat: adjuntar imagen"]'))?.backgroundImage ?? "",
-        compositor: css(caja?.closest("[aria-label='Chat: adjuntar imagen'] > div"))?.backgroundColor ?? "",
+        dibujos: css(document.querySelector('[aria-label="Chat: soltá una imagen o un PDF para adjuntarlo"]'))?.backgroundImage ?? "",
+        compositor: css(caja?.closest("[aria-label='Chat: soltá una imagen o un PDF para adjuntarlo'] > div"))?.backgroundColor ?? "",
       };
     });
     ok("AC1 · el marco lleva su degradado", m.marco.includes("gradient"), m.marco.slice(0, 60));
@@ -207,7 +207,7 @@ try {
     await ac.goto(`${BASE}/inbox?conversation=${conv.id}`);
     await hasta(async () => (await ac.locator("[data-message-id]").count()) >= 2, 20000);
     const fondo = await ac.evaluate(
-      () => getComputedStyle(document.querySelector('[aria-label="Chat: adjuntar imagen"]')).backgroundImage
+      () => getComputedStyle(document.querySelector('[aria-label="Chat: soltá una imagen o un PDF para adjuntarlo"]')).backgroundImage
     );
     ok("063 · Alto contraste no pone dibujos detrás de los mensajes", !fondo.includes("fondo-chat"), fondo.slice(0, 120));
     await ctx.close();

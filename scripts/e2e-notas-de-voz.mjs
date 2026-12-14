@@ -102,7 +102,7 @@ await page.goto(`${BASE}/inbox`);
 await page.getByText(NAME).first().click();
 const box = page.getByPlaceholder("Escribe una respuesta");
 await box.waitFor({ timeout: 20000 });
-const hilo = page.getByRole("region", { name: "Chat: adjuntar imagen" });
+const hilo = page.getByRole("region", { name: "Chat: soltá una imagen o un PDF para adjuntarlo" });
 const reproductores = hilo.locator("[data-audio-player]");
 
 console.log("\n== El reproductor (nota entrante) ==");
