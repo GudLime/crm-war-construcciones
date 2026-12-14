@@ -11,6 +11,8 @@ type Params = { params: Promise<{ id: string }> };
 const schema = z.object({
   resultado: z.enum(["atendio", "no_atendio"]),
   comentario: z.string().trim().max(4000).nullable().optional(),
+  /** v13 — El comentario es el de la tarea (uno solo): reemplaza en vez de sumarse. */
+  reemplazarComentario: z.boolean().optional(),
 });
 
 /** Cómo salió una llamada: `{ resultado: "atendio" | "no_atendio", comentario? }`. */

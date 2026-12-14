@@ -2,6 +2,7 @@ import { asc, count, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { heredarResponsablesDelChat } from "@/server/chat-asignado";
+import { aplicarDesencadenantes } from "@/server/desencadenantes";
 import { unidadesDeOportunidades } from "@/server/motor/interes";
 import { completarColumnasDe } from "@/server/motor/sincronizar";
 import { motivoDesconocido, motivoValido } from "@/server/motivos-cierre";
@@ -288,6 +289,8 @@ export type TareaDto = {
   contactoNombre: string | null;
   oportunidadId: string | null;
   oportunidadNombre: string | null;
+  /** v13 — El origen de la oportunidad (para la columna y el filtro de Tareas). */
+  origen: string | null;
   /** El edificio principal de la oportunidad, para su píldora. */
   edificio: EdificioCorto | null;
   /** 0048 — Quién la hace. */
@@ -1069,6 +1072,7 @@ function aTarea(
   extra: {
     contactoNombre: string | null;
     oportunidadNombre: string | null;
+    oportunidadOrigen?: string | null;
     edificioId: string | null;
     edificioNombre: string | null;
     edificioColor: string | null;
@@ -1086,6 +1090,7 @@ function aTarea(
     contactoNombre: extra.contactoNombre,
     oportunidadId: fila.oportunidadId,
     oportunidadNombre: extra.oportunidadNombre,
+    origen: extra.oportunidadOrigen ?? null,
     edificio:
       extra.edificioId && extra.edificioNombre
         ? { id: extra.edificioId, nombre: extra.edificioNombre, color: extra.edificioColor }
@@ -1114,6 +1119,7 @@ export async function listarTareas(
       tarea: schema.tareaVenta,
       contactoNombre: schema.contact.name,
       oportunidadNombre: schema.oportunidad.nombre,
+      oportunidadOrigen: schema.oportunidad.origen,
       edificioId: schema.edificio.id,
       edificioNombre: schema.edificio.nombre,
       edificioColor: schema.edificio.color,
@@ -1190,6 +1196,7 @@ async function tareaConNombres(organizationId: string, id: string): Promise<Tare
       tarea: schema.tareaVenta,
       contactoNombre: schema.contact.name,
       oportunidadNombre: schema.oportunidad.nombre,
+      oportunidadOrigen: schema.oportunidad.origen,
       edificioId: schema.edificio.id,
       edificioNombre: schema.edificio.nombre,
       edificioColor: schema.edificio.color,
@@ -1294,6 +1301,10 @@ export async function editarTarea(
   if (!fila) throw new VentasError(404, "not_found", "Esa tarea no existe");
   if (valores.estado === "no_responde" && antes?.estado !== "no_responde") {
     await intentoDeTarea(organizationId, valores, userId);
+  }
+  // v13 — Pasó a un estado nuevo: los desencadenantes pueden subir la etapa.
+  if (valores.estado && valores.estado !== antes?.estado) {
+    await aplicarDesencadenantes(organizationId, id, valores.estado);
   }
   return tareaConNombres(organizationId, id);
 }

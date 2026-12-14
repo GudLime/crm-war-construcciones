@@ -220,6 +220,8 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
   const [equipo, setEquipo] = useState<Miembro[]>([]);
   const [filtro, setFiltro] = useState<FiltroEstado>("realizar");
   const [responsables, setResponsables] = useState<string[]>([]);
+  /** v13 — Filtro por origen de la oportunidad («sin» = sin origen). */
+  const [origenes, setOrigenes] = useState<string[]>([]);
   /** Un admin ve las de todos y elige el responsable; un operador, solo lo suyo. */
   const [admin, setAdmin] = useState(false);
   /** Las visitas de otra persona se ven pero no se cambian. */
@@ -379,7 +381,11 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
   const deResponsable = filas.filter(
     (t) =>
       (!responsables.length || responsables.includes(t.responsableId ?? SIN)) &&
+      (!origenes.length || origenes.includes(t.origen ?? SIN)) &&
       (!temporal || cumpleTemporal(t, temporal))
+  );
+  const origenesDeLasTareas = [...new Set(filas.map((t) => t.origen ?? SIN))].sort((a, b) =>
+    a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, "es")
   );
   const visibles = filtro === "todas" ? deResponsable : deResponsable.filter((t) => t.estado === filtro);
   const grupos: Grupo[] = agrupar
@@ -458,6 +464,18 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
         ) : (
           "—"
         );
+      },
+    },
+    {
+      // v13 — El origen de la oportunidad de la tarea.
+      clave: "origen",
+      titulo: "Origen",
+      ancho: 140,
+      valor: (f) => tareaDe(f)?.origen ?? null,
+      celda: (f) => {
+        const t = tareaDe(f);
+        if (!t) return null;
+        return t.origen ?? <span className="text-text-3">—</span>;
       },
     },
     {
@@ -584,6 +602,25 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
                 );
               })}
             </span>
+          </div>
+        )}
+        {origenesDeLasTareas.length > 0 && (
+          // v13 — Filtrar por el origen de la oportunidad.
+          <div className="ml-1 border-l border-border pl-3">
+            <Select
+              multiple
+              values={origenes}
+              onValuesChange={setOrigenes}
+              placeholder="Cualquier origen"
+              aria-label="Filtrar por origen"
+              className="h-8 min-w-[160px] text-[13px]"
+            >
+              {origenesDeLasTareas.map((o) => (
+                <option key={o} value={o}>
+                  {o === SIN ? "Sin origen" : o}
+                </option>
+              ))}
+            </Select>
           </div>
         )}
         <span className="flex-1" />

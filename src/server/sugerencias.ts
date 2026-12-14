@@ -6,6 +6,10 @@ import { sugerencias, type Cita, type Sugerencia } from "@/lib/sugerencias";
 import { dayIsoInTz, todayInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { businessTimezone } from "@/server/analytics/period";
 import { listarPlantillas } from "@/server/plantillas-tareas";
+import { countVariables } from "@/lib/templates";
+import { mapeoEfectivo, valoresDeMapeo } from "@/lib/plantilla-mapeo";
+import { datosParaPlantilla } from "@/server/datos-plantilla";
+import { leerMapeoGlobal } from "@/server/whatsapp/templates";
 
 /**
  * 0059 — Tareas sugeridas en el detalle de la oportunidad: arma el contexto
@@ -219,7 +223,10 @@ export async function insertarTareaDeSugerencia(
   // v3 — Un WhatsApp con su mensaje y la hora contada desde el cierre de la
   // ventana (o v9: a los N minutos) sale solo a esa hora (queda Programado);
   // el resto, Pendiente.
-  const programado = Boolean(s.venceAt && s.tipo === "mensaje" && s.mensaje);
+  // v13 — Con una plantilla de WhatsApp aprobada, sale sola a su hora (la
+  // ventana no importa) con las variables tomadas del CRM.
+  const waPlantilla = s.tipo === "mensaje" && s.waPlantillaId ? await waPlantillaParaTarea(organizationId, s.waPlantillaId, d.contactId) : null;
+  const programado = Boolean(waPlantilla) || Boolean(s.venceAt && s.tipo === "mensaje" && s.mensaje);
   const id = newId("tareaVenta");
   await getDb()
     .insert(schema.tareaVenta)
@@ -236,8 +243,29 @@ export async function insertarTareaDeSugerencia(
       oportunidadId,
       responsableUserId: d.responsableUserId,
       plantillaId: s.plantillaId,
+      waPlantilla,
     });
   return id;
+}
+
+/** v13 — La plantilla aprobada con sus valores para este contacto, o null si ya no está. */
+async function waPlantillaParaTarea(
+  organizationId: string,
+  templateId: string,
+  contactId: string | null
+): Promise<{ templateId: string; variables: string[] } | null> {
+  const [t] = await getDb()
+    .select({ body: schema.template.body, mapeo: schema.template.mapeo, status: schema.template.status })
+    .from(schema.template)
+    .where(scoped(schema.template.organizationId, organizationId, eq(schema.template.id, templateId)))
+    .limit(1);
+  if (!t || t.status !== "approved") return null;
+  const n = countVariables(t.body);
+  const [global, datos] = await Promise.all([
+    leerMapeoGlobal(organizationId),
+    contactId ? datosParaPlantilla(organizationId, contactId) : Promise.resolve({}),
+  ]);
+  return { templateId, variables: valoresDeMapeo(mapeoEfectivo(global, t.mapeo ?? [], n), n, datos) };
 }
 
 /** Descartar: se oculta mientras la oportunidad siga en esta etapa. */

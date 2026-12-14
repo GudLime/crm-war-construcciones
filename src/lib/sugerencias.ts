@@ -119,6 +119,8 @@ export type Plantilla = {
   origenes: string[];
   /** 0075 — v9: se sugiere o se crea sola. «Al asignar» es siempre automatización. */
   modo?: ModoPlantilla;
+  /** 0081 — v13: un WhatsApp que sale como esta plantilla aprobada (en vez de texto). */
+  waPlantillaId?: string | null;
 };
 
 /** v9 — ¿Se crea sola? */
@@ -170,6 +172,8 @@ export type Sugerencia = {
   venceAt?: string;
   porque: string;
   mensaje: string | null;
+  /** 0081 — v13: la plantilla de WhatsApp aprobada con que sale (variables desde el CRM). */
+  waPlantillaId?: string | null;
 };
 
 const DIA = 86_400_000;
@@ -327,6 +331,7 @@ export function sugerencias(
       ...(antesDelCierre ? { venceAt: antesDelCierre } : {}),
       porque,
       mensaje: p.mensaje ? completarMensaje(p.mensaje, valores) || null : null,
+      ...(p.tipo === "mensaje" && p.waPlantillaId ? { waPlantillaId: p.waPlantillaId } : {}),
     });
     if (salida.length >= maximo) break;
   }

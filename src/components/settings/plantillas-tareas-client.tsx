@@ -19,6 +19,18 @@ import { nombreEstado } from "@/lib/vocabulario";
 import { useVocabulario } from "@/components/vocabulario";
 import { etiqueta, TIPOS_TAREA } from "@/lib/ventas";
 import { cn } from "@/lib/utils";
+import type { TemplateDto } from "@/lib/types";
+import { countVariables, renderBody } from "@/lib/templates";
+import { etiquetaEntrada } from "@/lib/plantilla-mapeo";
+
+/** v13 — La plantilla con cada variable escrita como el dato que la completa. */
+function vistaPlantilla(t: TemplateDto): string {
+  const n = countVariables(t.body);
+  return renderBody(
+    t.body,
+    Array.from({ length: n }, (_, i) => (t.mapeo[i] ? `[${etiquetaEntrada(t.mapeo[i])}]` : `{{${i + 1}}}`))
+  );
+}
 
 /** Los cinco tipos que se ofrecen (los mismos botones de la oportunidad). */
 const TIPOS = ["mensaje", "llamada", "visita", "correo", "tarea"] as const;
@@ -46,7 +58,7 @@ function resumen(p: Plantilla): string {
     etiqueta(TIPOS_TAREA, p.tipo),
     `vence ${venc}`,
     p.situacion === "no_contesta" ? `sin respuesta hace ${p.diasSinRespuesta ?? 3} días` : null,
-    p.mensaje ? "con mensaje" : null,
+    p.waPlantillaId ? "con plantilla de WhatsApp" : p.mensaje ? "con mensaje" : null,
     p.origenes?.length ? `solo ${p.origenes.join(", ")}` : null,
     esAutomatizacion(p) ? "se crea sola" : null,
   ]
@@ -66,6 +78,16 @@ export function PlantillasTareasClient() {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const mensajeRef = useRef<HTMLTextAreaElement>(null);
+  // v13 — Las plantillas aprobadas de WhatsApp, para un WhatsApp que sale como plantilla.
+  const [plantillasWa, setPlantillasWa] = useState<TemplateDto[]>([]);
+  // v13 — Antes de guardar uno que manda una plantilla solo, se avisa una vez.
+  const [confirmando, setConfirmando] = useState(false);
+  useEffect(() => {
+    void fetch("/api/templates")
+      .then((r) => (r.ok ? (r.json() as Promise<{ templates: TemplateDto[] }>) : { templates: [] }))
+      .then((d) => setPlantillasWa((d.templates ?? []).filter((t) => t.status === "approved")))
+      .catch(() => undefined);
+  }, []);
   // 0061 — Los orígenes de Configuración → Orígenes, para limitar una plantilla.
   const [origenes, setOrigenes] = useState<string[]>([]);
   useEffect(() => {
@@ -106,8 +128,14 @@ export function PlantillasTareasClient() {
     if (!r?.ok) void cargar();
   }
 
-  async function guardar() {
+  async function guardar(confirmado = false) {
     if (!borrador) return;
+    const conWa = borrador.tipo === "mensaje" && borrador.waPlantillaId;
+    if (conWa && !confirmado) {
+      setConfirmando(true);
+      return;
+    }
+    setConfirmando(false);
     setError(null);
     setAviso(null);
     const cuerpo = {
@@ -120,6 +148,7 @@ export function PlantillasTareasClient() {
       activa: borrador.activa,
       origenes: borrador.origenes ?? [],
       modo: borrador.situacion === "al_asignar" ? "automatizacion" : (borrador.modo ?? "sugerencia"),
+      waPlantillaId: borrador.tipo === "mensaje" ? (borrador.waPlantillaId ?? null) : null,
     };
     const r = await fetch(borrador.id ? `/api/settings/tareas/${borrador.id}` : "/api/settings/tareas", {
       method: borrador.id ? "PATCH" : "POST",
@@ -163,6 +192,8 @@ export function PlantillasTareasClient() {
   }
 
   if (!plantillas) return <p className="text-sm text-text-3">{error ?? "Cargando…"}</p>;
+  const plantillaWa =
+    borrador?.tipo === "mensaje" && borrador.waPlantillaId ? (plantillasWa.find((t) => t.id === borrador.waPlantillaId) ?? null) : null;
   const situacion = SITUACIONES.find((s) => s.clave === borrador?.situacion);
   const pastilla = (activo: boolean) =>
     cn(
@@ -370,6 +401,65 @@ export function PlantillasTareasClient() {
                 ))}
               </div>
             </div>
+            {borrador.tipo === "mensaje" && (
+              // v13 — Un WhatsApp sale como texto (manual) o como plantilla aprobada.
+              <div className="space-y-2">
+                <div role="tablist" aria-label="Cómo sale el WhatsApp" className="grid grid-cols-2 gap-1 rounded-lg bg-subtle p-1">
+                  {([
+                    [false, "Texto (manual)"],
+                    [true, "Plantilla de WhatsApp"],
+                  ] as const).map(([conPlantilla, nombre]) => {
+                    const activo = conPlantilla ? borrador.waPlantillaId != null : borrador.waPlantillaId == null;
+                    return (
+                      <button
+                        key={nombre}
+                        type="button"
+                        role="tab"
+                        aria-selected={activo}
+                        onClick={() => setBorrador({ ...borrador, waPlantillaId: conPlantilla ? (plantillasWa[0]?.id ?? "") : null })}
+                        className={cn(
+                          "h-8 rounded-md text-[13px] font-semibold",
+                          activo ? "bg-card text-text shadow-sm" : "text-text-3 hover:text-text"
+                        )}
+                      >
+                        {nombre}
+                      </button>
+                    );
+                  })}
+                </div>
+                {borrador.waPlantillaId !== null && borrador.waPlantillaId !== undefined && (
+                  <div className="space-y-1.5">
+                    {plantillasWa.length === 0 ? (
+                      <p className="text-[12.5px] text-text-3">No hay plantillas aprobadas: creálas en Configuración → Plantillas.</p>
+                    ) : (
+                      <Select
+                        value={borrador.waPlantillaId}
+                        onValueChange={(v) => setBorrador({ ...borrador, waPlantillaId: v })}
+                        placeholder="Elegí la plantilla…"
+                        aria-label="Plantilla de WhatsApp"
+                        className="w-full"
+                      >
+                        {plantillasWa.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                    {plantillaWa && (
+                      <p className="whitespace-pre-wrap rounded-md bg-subtle p-2.5 text-[12.5px] text-text-2">
+                        {vistaPlantilla(plantillaWa)}
+                      </p>
+                    )}
+                    <p className="text-[11.5px] text-text-3">
+                      Sale sola a su hora, aunque la ventana de 24 h esté cerrada. Las variables se completan con los datos
+                      del CRM (Configuración → Plantillas → Variables).
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {!(borrador.tipo === "mensaje" && borrador.waPlantillaId != null) && (
             <label className="block space-y-1">
               <span className="text-[12px] font-medium text-text-3">Mensaje sugerido (opcional)</span>
               <textarea
@@ -392,6 +482,7 @@ export function PlantillasTareasClient() {
                 ))}
               </span>
             </label>
+            )}
             <div className="space-y-1">
               <span className="text-[12px] font-medium text-text-3">Así le llega al vendedor</span>
               <div className="rounded-lg border border-brand-soft bg-gradient-to-b from-brand-tint to-card p-3">
@@ -421,6 +512,24 @@ export function PlantillasTareasClient() {
               </div>
             </div>
             {error && <p className="text-sm text-danger-text">{error}</p>}
+            {confirmando && plantillaWa && (
+              <div role="alertdialog" aria-label="Confirmar el envío automático" className="space-y-2 rounded-lg border border-warning-soft bg-warning-tint p-3 text-[13px] text-warning-text">
+                <p className="font-semibold">
+                  {esAutomatizacion(borrador)
+                    ? `Cada vez que se cumpla, se va a enviar solo este mensaje con la plantilla «${plantillaWa.name}»:`
+                    : `Cada tarea que se cree con esta plantilla va a enviar sola, a su hora, este mensaje con la plantilla «${plantillaWa.name}»:`}
+                </p>
+                <p className="whitespace-pre-wrap rounded-md bg-card p-2.5 text-text-2">{vistaPlantilla(plantillaWa)}</p>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmando(false)}>
+                    Cancelar
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => void guardar(true)}>
+                    Sí, guardar
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2 border-t pt-3">
               {borrador.id && (
                 <Button type="button" size="sm" variant="ghost" onClick={() => void eliminar()} className="text-danger-text">
@@ -428,7 +537,13 @@ export function PlantillasTareasClient() {
                 </Button>
               )}
               {aviso && <span className="text-sm text-text-3">{aviso}</span>}
-              <Button type="button" size="sm" className="ml-auto" onClick={() => void guardar()} disabled={!borrador.nombre.trim()}>
+              <Button
+                type="button"
+                size="sm"
+                className="ml-auto"
+                onClick={() => void guardar()}
+                disabled={!borrador.nombre.trim() || confirmando || (borrador.tipo === "mensaje" && borrador.waPlantillaId === "")}
+              >
                 {borrador.id ? "Guardar cambios" : "Crear plantilla"}
               </Button>
             </div>

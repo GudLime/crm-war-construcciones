@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { cambiarEstadoOportunidad } from "@/server/oportunidad-historial";
+import { aplicarDesencadenantes } from "@/server/desencadenantes";
 
 /**
  * 0061 — Cómo salió una llamada (cambios 23/11, punto 4b): «No atendió» la
@@ -17,6 +18,11 @@ export async function resultadoDeLlamada(input: {
   admin: boolean;
   resultado: "atendio" | "no_atendio";
   comentario?: string | null;
+  /**
+   * v13 — En la ventana de la tarea hay un solo comentario (el de la
+   * llamada): lo que llega reemplaza al de la tarea en vez de sumarse.
+   */
+  reemplazarComentario?: boolean;
 }): Promise<{ oportunidadId: string | null; movida: boolean } | null> {
   const db = getDb();
   const t = schema.tareaVenta;
@@ -30,12 +36,18 @@ export async function resultadoDeLlamada(input: {
   if (!tarea) return null;
 
   const nota = input.comentario?.trim();
-  const comentarios = nota ? [tarea.comentarios?.trim(), nota].filter(Boolean).join("\n\n") : tarea.comentarios;
+  const comentarios = input.reemplazarComentario
+    ? nota || null
+    : nota
+      ? [tarea.comentarios?.trim(), nota].filter(Boolean).join("\n\n")
+      : tarea.comentarios;
   const ahora = new Date();
-  await db
-    .update(t)
-    .set({ estado: input.resultado === "atendio" ? "listo" : "no_responde", comentarios, updatedAt: ahora })
-    .where(eq(t.id, tarea.id));
+  const estado = input.resultado === "atendio" ? "listo" : "no_responde";
+  // v13 — La fecha pasa a ahora: es cuando de verdad se llamó (la anterior
+  // era la programación de la llamada).
+  await db.update(t).set({ estado, comentarios, fecha: ahora, updatedAt: ahora }).where(eq(t.id, tarea.id));
+  // v13 — Los desencadenantes de Configuración (estado de tarea → etapa).
+  await aplicarDesencadenantes(input.organizationId, tarea.id, estado);
 
   let movida = false;
   if (input.resultado === "atendio" && tarea.oportunidadId) {
