@@ -508,6 +508,11 @@ export const ventasAjustes = pgTable("ventas_ajustes", {
   asignacionActiva: boolean("asignacion_activa").notNull().default(false),
   /** 0051 — Edificio → id de usuario o "ia". Lo que no está, queda sin asignar. */
   asignacionPorEdificio: jsonb("asignacion_por_edificio").$type<Record<string, string>>().notNull().default({}),
+  /** 0081 — v13: desencadenantes (estado de una tarea → etapa de la oportunidad). */
+  desencadenantesTareas: jsonb("desencadenantes_tareas")
+    .$type<{ tipo: string; plantillaId: string | null; estado: "listo" | "no_responde"; etapa: string }[]>()
+    .notNull()
+    .default([]),
   /** 0080 — v12: las reglas de asignación (origen y/o edificio → destino), en orden. */
   asignacionReglas: jsonb("asignacion_reglas")
     .$type<{ origenes: string[]; edificios: string[]; destino: string }[]>()
@@ -676,6 +681,8 @@ export const tareaPlantilla = pgTable(
     origenes: jsonb("origenes").$type<string[]>().notNull().default([]),
     /** 0076 — v9: «sugerencia» o «automatizacion». */
     modo: text("modo").notNull().default("sugerencia"),
+    /** 0081 — v13: el WhatsApp sale como esta plantilla aprobada (null = texto). */
+    waPlantillaId: text("wa_plantilla_id"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

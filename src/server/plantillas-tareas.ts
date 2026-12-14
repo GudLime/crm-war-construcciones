@@ -33,6 +33,8 @@ export const plantillaSchema = z.object({
   origenes: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
   /** 0075 — v9: sugerencia o automatización. */
   modo: z.enum(MODOS_PLANTILLA).optional(),
+  /** 0081 — v13: WhatsApp con una plantilla aprobada (null = texto). */
+  waPlantillaId: z.string().min(1).max(64).nullable().optional(),
 });
 
 export type PlantillaDatos = z.infer<typeof plantillaSchema>;
@@ -50,6 +52,7 @@ function aPlantilla(f: typeof schema.tareaPlantilla.$inferSelect): Plantilla {
     orden: f.orden,
     origenes: f.origenes ?? [],
     modo: f.situacion === "al_asignar" ? "automatizacion" : (f.modo as ModoPlantilla),
+    waPlantillaId: f.waPlantillaId ?? null,
   };
 }
 
@@ -103,6 +106,7 @@ function valores(d: PlantillaDatos) {
     ...(d.modo !== undefined || d.situacion === "al_asignar"
       ? { modo: d.situacion === "al_asignar" ? "automatizacion" : d.modo! }
       : {}),
+    ...(d.waPlantillaId !== undefined ? { waPlantillaId: d.tipo === "mensaje" ? d.waPlantillaId : null } : {}),
   };
 }
 
