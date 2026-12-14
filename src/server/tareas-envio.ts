@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { SendError, sendText } from "@/server/inbox/send";
 import { replyWindow } from "@/server/inbox/window";
+import { aplicarDesencadenantes } from "@/server/desencadenantes";
 import { sendTemplate, TemplateError } from "@/server/whatsapp/templates";
 
 /**
@@ -98,6 +99,8 @@ export async function enviarTarea(organizationId: string, id: string, now: Date 
     .update(t)
     .set({ estado: "listo", enviadaAt: now, aviso: null, conversationId: conv.id, updatedAt: now })
     .where(scoped(t.organizationId, organizationId, eq(t.id, id)));
+  // v13 — «Enviado» puede subir la etapa (desencadenantes).
+  await aplicarDesencadenantes(organizationId, id, "listo");
   return { enviado: true };
 }
 
