@@ -4,6 +4,7 @@ import { LogoEmpresa } from "@/components/logo-empresa";
 import { OrigenIcono } from "@/components/ventas/origen-icono";
 import { useIconosDeOrigen } from "@/components/inicio/oportunidades-de-inicio";
 import { colorDeEtapa } from "@/lib/colores-etapa";
+import { estaAbierta, type EstadoOportunidad } from "@/lib/ventas";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useEffect, useRef, useState } from "react";
@@ -593,7 +594,12 @@ export function ConversationList({
                     className={cn(
                       "flex w-full items-start gap-[11px] px-4 py-[var(--row-py)] text-left transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                      active ? "bg-[var(--bg-active)]" : "hover:bg-row-hover"
+                      active ? "bg-[var(--bg-active)]" : "hover:bg-row-hover",
+                      // v13 — Con la oportunidad cerrada, el renglón (foto, nombre y
+                      // mensaje) va en gris claro; la barra de la etapa queda. Un
+                      // comprador sigue en color: su chat sigue abierto.
+                      c.oportunidad && !estaAbierta(c.oportunidad.estado as EstadoOportunidad) && !c.contact.comprador &&
+                        "opacity-60 grayscale"
                     )}
                   >
                     <span className="relative shrink-0">

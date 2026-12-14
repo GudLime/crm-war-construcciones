@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Clock, Mail, MessageSquareText, Phone, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import type { TareaDto } from "@/server/ventas";
 import { IconoTipo, MarcaIa } from "./tareas-client";
 import { PildoraEdificio } from "./pildora-edificio";
-import { ResultadoLlamada } from "./resultado-llamada";
+import { ResultadoLlamada, type ControlLlamada } from "./resultado-llamada";
 import { ExtraCitaVisita } from "@/components/extensiones/cita-visita";
 import { aLocal, mensajeDe } from "./ui";
 import { useDatosPlantilla } from "@/components/inbox/template-sender";
@@ -121,6 +121,10 @@ export function VentanaTarea({
   const [equipo, setEquipo] = useState<Miembro[]>([]);
   const [admin, setAdmin] = useState(false);
   const [comentarios, setComentarios] = useState("");
+  // v13 — Tocó «Atendió»: fecha en ahora, estado Atendió, un solo comentario y
+  // una sola fila de botones (Guardar, Abrir oportunidad, Cancelar).
+  const [atendiendo, setAtendiendo] = useState(false);
+  const controlLlamada = useRef<ControlLlamada | null>(null);
   const [mensaje, setMensaje] = useState("");
   const [asunto, setAsunto] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -390,7 +394,11 @@ export function VentanaTarea({
             enLinea
             tareaId={tarea.id}
             oportunidadId={tarea.oportunidadId}
+            onAtendiendo={setAtendiendo}
+            control={controlLlamada}
             onListo={async () => {
+              setAtendiendo(false);
+              avisar("Llamada atendida");
               await cargar();
               void onCambio();
             }}
@@ -400,7 +408,14 @@ export function VentanaTarea({
 
       <div>
         <Fila etiqueta="Fecha">
-          <CampoFecha enLinea valor={fecha} disabled={soloLectura || ocupado} onCambio={(f) => void guardar({ fecha: f })} />
+          {atendiendo ? (
+            // v13 — Al atender, la fecha es ahora (la anterior era la programación).
+            <span className="text-[13px]">
+              Ahora · {new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}
+            </span>
+          ) : (
+            <CampoFecha enLinea valor={fecha} disabled={soloLectura || ocupado} onCambio={(f) => void guardar({ fecha: f })} />
+          )}
         </Fila>
         <Fila etiqueta="Responsable">
           {admin && equipo.length > 0 && !soloLectura ? (
@@ -466,6 +481,9 @@ export function VentanaTarea({
           </Fila>
         )}
         <Fila etiqueta="Estado">
+          {atendiendo ? (
+            <span className={cn("inline-flex items-center", PILDORA, colorEstadoTarea("listo"))}>Atendió</span>
+          ) : (
           <Select
             value={tarea.estado}
             disabled={soloLectura || ocupado}
@@ -481,6 +499,7 @@ export function VentanaTarea({
               </option>
             ))}
           </Select>
+          )}
         </Fila>
       </div>
 
@@ -627,17 +646,21 @@ export function VentanaTarea({
 
       {!esEnvio && !ia && (
         <label className="mt-3 block">
-          <span className="mb-1 block text-[12px] text-text-3">Comentarios</span>
+          {/* v13 — Un solo comentario: el de la llamada (o de la reunión). */}
+          <span className="mb-1 block text-[12px] text-text-3">
+            {tarea.tipo === "llamada" ? "Comentario de la llamada" : tarea.tipo === "reunion" ? "Comentario de la reunión" : tarea.tipo === "visita" ? "Comentario de la visita" : "Comentarios"}
+          </span>
           <Textarea
             value={comentarios}
             disabled={soloLectura}
             onChange={(e) => setComentarios(e.target.value)}
             onBlur={() => {
-              if ((tarea.comentarios ?? "") !== comentarios) void guardar({ comentarios: comentarios || null });
+              // Atendiendo, se guarda todo junto con «Guardar».
+              if (!atendiendo && (tarea.comentarios ?? "") !== comentarios) void guardar({ comentarios: comentarios || null });
             }}
             rows={3}
             maxLength={4000}
-            placeholder="Sin comentarios"
+            placeholder={atendiendo ? "Qué te contó, qué quedaron en hacer…" : "Sin comentarios"}
           />
         </label>
       )}
@@ -666,6 +689,39 @@ export function VentanaTarea({
         </div>
       )}
 
+      {atendiendo ? (
+        // v13 — Una sola fila: Guardar guarda todo (lo que buscaba, el comentario, la fecha y el estado).
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={ocupado}
+            onClick={() => {
+              controlLlamada.current?.cancelar();
+              setAtendiendo(false);
+            }}
+          >
+            Cancelar
+          </Button>
+          <span className="flex-1" />
+          {tarea.oportunidadId && (
+            <Link href={`/oportunidades/${tarea.oportunidadId}`} className={cn(boton, "border font-medium hover:bg-accent")}>
+              Abrir oportunidad
+            </Link>
+          )}
+          <Button
+            size="sm"
+            disabled={ocupado}
+            onClick={async () => {
+              setOcupado(true);
+              await controlLlamada.current?.guardar(comentarios);
+              setOcupado(false);
+            }}
+          >
+            Guardar
+          </Button>
+        </div>
+      ) : (
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
         {!soloLectura && (
           <Button size="sm" variant="ghost" className="text-danger-text" disabled={ocupado} onClick={() => void eliminar()}>
@@ -715,6 +771,7 @@ export function VentanaTarea({
           </>
         )}
       </div>
+      )}
     </Ventana>
   );
 }
