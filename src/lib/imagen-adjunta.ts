@@ -28,3 +28,28 @@ export function validarImagenAdjunta(
   }
   return { ok: true, file };
 }
+
+/** v12 — Un PDF soltado sobre el chat (límite de documentos de la Cloud API). */
+export const PDF_ADJUNTO = {
+  maxBytes: 100 * 1024 * 1024,
+  mimes: /^application\/pdf$/,
+} as const;
+
+/**
+ * v12 — Lo que se suelta sobre el chat: una imagen (como 043) o un PDF. Queda
+ * listo para mandar, igual que si se eligiera con el clip.
+ */
+export function validarArchivoSoltado(files: readonly File[]): { ok: true; file: File } | { ok: false; error: string } {
+  const unico = files.length === 1 ? files[0]! : null;
+  const esPdf = Boolean(unico && (PDF_ADJUNTO.mimes.test(unico.type) || /\.pdf$/i.test(unico.name)));
+  if (!esPdf) {
+    if (!unico) return { ok: false, error: "Arrastrá un archivo a la vez." };
+    // Una imagen pasa por las reglas de siempre (tipo y 5 MB).
+    if (unico.type.startsWith("image/")) return validarImagenAdjunta(files, "drop");
+    return { ok: false, error: "Arrastrá una imagen (JPEG, PNG o WebP) o un PDF." };
+  }
+  if (unico!.size > PDF_ADJUNTO.maxBytes) return { ok: false, error: "El PDF pasa del límite de 100 MB de WhatsApp." };
+  // Algunos sistemas no le ponen tipo: sin tipo, WhatsApp no lo acepta.
+  const file = unico!.type ? unico! : new File([unico!], unico!.name, { type: "application/pdf" });
+  return { ok: true, file };
+}

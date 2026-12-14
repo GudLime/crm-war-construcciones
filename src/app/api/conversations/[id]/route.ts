@@ -15,6 +15,8 @@ const patchSchema = z.object({
   aiEnabled: z.boolean().optional(),
   reactivate: z.boolean().optional(),
   markRead: z.boolean().optional(),
+  /** v12 — Archivar o desarchivar el chat. */
+  archivada: z.boolean().optional(),
 });
 
 type Params = { params: Promise<{ id: string }> };

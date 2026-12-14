@@ -552,6 +552,8 @@ export async function ingestInboundMessage(input: {
       lastInboundAt: waTimestamp,
       lastMessageAt: waTimestamp,
       unreadCount: sql`${schema.conversation.unreadCount} + 1`,
+      // v12 — Un mensaje nuevo saca al chat de Archivados.
+      archivadaAt: null,
       updatedAt: new Date(),
     })
     .where(eq(schema.conversation.id, conversation.id));

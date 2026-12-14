@@ -1,4 +1,4 @@
-import { asc, count, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
 import { existeOrigen } from "@/server/origenes";
 import { origenDelPrimerMensaje } from "@/server/origen-por-mensaje";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
@@ -9,6 +9,7 @@ import { scoped } from "@/lib/db/tenant";
 import { herramientasEfectivas } from "@/lib/agent-roles";
 import { portalDelMensaje } from "@/lib/origen-por-mensaje";
 import {
+  cerradaRecien,
   ESTADO_GANADA,
   ESTADOS_ABIERTOS,
   MAX_AMBIENTES,
@@ -36,7 +37,7 @@ import {
 import { seReabre, textoSinRespuesta } from "@/lib/ventas-ajustes";
 import { publish } from "@/server/events/bus";
 import { ajustarInteres } from "@/server/motor/interes";
-import { asignarLeadDeMeta } from "@/server/asignacion";
+import { asignarLeadDeMeta, asignarPorReglas } from "@/server/asignacion";
 import { VentasError } from "@/server/ventas";
 import { vocabulario } from "@/server/vocabulario";
 import { nombreEstado, type Vocabulario } from "@/lib/vocabulario";
@@ -309,6 +310,11 @@ export async function abrirOportunidad(
   if (actor.fuente === "ia" && (contacto.tiposContacto ?? []).includes("comprador")) {
     throw new VentasError(409, "comprador", "Es un comprador: sus mensajes van a la oportunidad que compró");
   }
+  // v12 — La IA no abre otra si una se cerró hace menos de 1 hora (un lead de
+  // un formulario o un portal sí: es una consulta nueva).
+  if (actor.fuente === "ia" && (await cerradaHaceMenosDeUnaHora(organizationId, contactId))) {
+    throw new VentasError(409, "cerrada_reciente", "Se cerró hace menos de una hora: no se abre otra");
+  }
   // v7 — A un contacto de la empresa no se le abre una sola: solo a mano.
   if (actor.fuente !== "persona" && (contacto.tiposContacto ?? []).includes("propio")) {
     throw new VentasError(409, "de_la_empresa", "Es un contacto de la empresa: no se le abren oportunidades solas");
@@ -331,6 +337,8 @@ export async function abrirOportunidad(
     await registrarCreada(organizationId, nueva!, actor);
     // v11 — Si el chat ya estaba asignado, la oportunidad nace con esas personas.
     await heredarResponsablesDelChat(organizationId, nueva!.id, contactId);
+    // v12 — Si no, la asignación automática (reglas por origen y/o edificio).
+    await asignarPorReglas(organizationId, nueva!.id);
     return await conRespuestaPrevia(organizationId, contactId, nueva!);
   } catch (err) {
     if (!esViolacionUnica(err)) throw err;
@@ -385,6 +393,8 @@ export async function registrarInteraccionDelContacto(input: {
           ...(input.desdeAnuncio && !nueva.origen ? { origen: "Meta Ads" } : {}),
         })
         .where(eq(schema.oportunidad.id, nueva.id));
+      // v12 — Con el origen ya puesto, puede tocarle a alguien.
+      await asignarPorReglas(organizationId, nueva.id);
     } else {
       await getDb()
         .update(schema.oportunidad)
@@ -406,6 +416,8 @@ export async function registrarInteraccionDelContacto(input: {
         ...(input.desdeAnuncio && !nueva.origen ? { origen: "Meta Ads" } : {}),
       })
       .where(eq(schema.oportunidad.id, nueva.id));
+    // v12 — Con el origen ya puesto, puede tocarle a alguien.
+    await asignarPorReglas(organizationId, nueva.id);
     await avisarConversaciones(organizationId, contactId);
     return;
   }
@@ -414,6 +426,16 @@ export async function registrarInteraccionDelContacto(input: {
   const ajustes = await leerAjustesVentas(organizationId);
   const previa = await ultimaCerrada(organizationId, contactId);
   if (!previa) return;
+  // v12 — Cerrada hace menos de 1 hora: el mensaje llega a la Bandeja y la
+  // oportunidad sigue cerrada (ni se reabre ni se abre otra).
+  if (cerradaRecien(previa.op.cerradaAt, at)) {
+    await getDb()
+      .update(schema.oportunidad)
+      .set({ ultimaInteraccion: at })
+      .where(eq(schema.oportunidad.id, previa.op.id));
+    await avisarConversaciones(organizationId, contactId);
+    return;
+  }
 
   // Se había perdido hace poco (por ejemplo, cerrada por no responder): se
   // reabre LA MISMA, con su formulario y su campaña, en el estado que tenía.
@@ -440,9 +462,29 @@ export async function registrarInteraccionDelContacto(input: {
         ...(input.desdeAnuncio && !nueva.origen ? { origen: "Meta Ads" } : {}),
       })
       .where(eq(schema.oportunidad.id, nueva.id));
+    // v12 — Con el origen ya puesto, puede tocarle a alguien.
+    await asignarPorReglas(organizationId, nueva.id);
   }
   await registrarRespuesta({ organizationId, contactId, at });
   await avisarConversaciones(organizationId, contactId);
+}
+
+/** v12 — Si alguna oportunidad del contacto se cerró hace menos de 1 hora. */
+async function cerradaHaceMenosDeUnaHora(organizationId: string, contactId: string): Promise<boolean> {
+  const [op] = await getDb()
+    .select({ cerradaAt: schema.oportunidad.cerradaAt })
+    .from(schema.oportunidad)
+    .where(
+      scoped(
+        schema.oportunidad.organizationId,
+        organizationId,
+        eq(schema.oportunidad.contactId, contactId),
+        isNotNull(schema.oportunidad.cerradaAt)
+      )
+    )
+    .orderBy(desc(schema.oportunidad.cerradaAt))
+    .limit(1);
+  return cerradaRecien(op?.cerradaAt, new Date());
 }
 
 /** v11 — La última oportunidad comprada del contacto, si es comprador. */
@@ -555,7 +597,12 @@ export async function aplicarClasificacionIa(input: {
       await abrirOportunidad(input.organizationId, input.contactId, { fuente: "ia" }, input.oportunidad);
     } catch (err) {
       // v11 — Un comprador (o uno de la empresa) no recibe una abierta por la IA.
-      if (err instanceof VentasError && (err.code === "comprador" || err.code === "de_la_empresa")) return;
+      if (
+        err instanceof VentasError &&
+        (err.code === "comprador" || err.code === "de_la_empresa" || err.code === "cerrada_reciente")
+      ) {
+        return;
+      }
       throw err;
     }
     await avisarConversaciones(input.organizationId, input.contactId);
