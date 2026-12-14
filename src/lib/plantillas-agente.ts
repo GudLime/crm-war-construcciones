@@ -30,9 +30,14 @@ export function extraerMarcaPlantilla(texto: string): { texto: string; atajo: st
   return { texto: limpio, atajo };
 }
 
-/** El texto final: lo que escribió el agente (si algo) y después la plantilla. */
-export function textoConPlantilla(textoAgente: string, textoPlantilla: string): string {
-  return [textoAgente.trim(), textoPlantilla.trim()].filter(Boolean).join("\n\n");
+/**
+ * El texto final de un mensaje con plantilla: la plantilla tal cual. Lo que el
+ * agente haya escrito alrededor del código se descarta: con su frase delante,
+ * la pregunta de calificación quedaba en el medio, entre su texto y el de la
+ * plantilla, y antes de las fotos (WAR, 11/12/2026).
+ */
+export function textoConPlantilla(textoPlantilla: string): string {
+  return textoPlantilla.trim();
 }
 
 /** La sección del conocimiento del agente con sus plantillas. Vacía si no hay. */
@@ -47,7 +52,7 @@ export function textoPlantillasParaAgente(plantillas: readonly RespuestaRapida[]
     "## Plantillas de respuesta",
     "Mensajes ya armados por el equipo. Cuando uno sirve tal cual para lo que pide la persona, escribí su código (por ejemplo [plantilla:" +
       plantillas[0]!.atajo +
-      "]) en tu mensaje, una sola vez: el sistema lo saca y manda el texto completo de la plantilla, con sus fotos o videos. Podés sumar una frase tuya antes. No copies el texto a mano ni inventes códigos que no están en esta lista.",
+      "]) solo, sin ningún texto tuyo: el sistema manda la plantilla tal cual, con sus fotos o videos, y descarta lo que escribas además. Tu pregunta va en tu mensaje siguiente. No copies el texto a mano ni inventes códigos que no están en esta lista.",
     ...lineas,
   ].join("\n");
 }

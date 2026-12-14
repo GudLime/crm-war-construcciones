@@ -96,7 +96,9 @@ export async function POST(req: Request) {
         .innerJoin(schema.conversation, eq(schema.conversation.contactId, schema.contact.id))
         .where(eq(schema.conversation.id, body.data.conversationId))
         .limit(1);
-      textoBase = textoConPlantilla(conPlantilla.texto, rellenarVariables(plantilla.texto, c?.name));
+      // Sale la plantilla tal cual: lo que el agente escribió alrededor del código se descarta.
+      if (conPlantilla.texto) console.info("[plantillas] texto del agente descartado junto a la plantilla", conPlantilla.atajo);
+      textoBase = textoConPlantilla(rellenarVariables(plantilla.texto, c?.name));
     } else {
       // Un código que no existe (o no es para el agente) no sale al cliente.
       textoBase = conPlantilla.texto;
