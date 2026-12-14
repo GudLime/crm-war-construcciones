@@ -161,6 +161,8 @@ export const contact = pgTable(
      * para pasar los Lead a oportunidades de Venta al arrancar.
      */
     tiposContacto: text("tipos_contacto").array().notNull().default(sql`'{}'::text[]`),
+    /** 0082 — v14: el chat (sin oportunidad abierta) está asignado a la IA. */
+    chatIa: boolean("chat_ia").notNull().default(false),
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
     name: text("name").notNull(),

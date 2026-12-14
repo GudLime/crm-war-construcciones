@@ -59,19 +59,18 @@ describe("la IA mueve solo hacia adelante y hasta Conoce información", () => {
 });
 
 describe("v4 — tipo de contacto y quién atiende la IA", () => {
-  it("con oportunidad abierta, la IA atiende solo Venta (o sin tipo)", () => {
-    expect(iaAtiende({ tipos: [], oportunidadAbierta: { tipo: "venta" } })).toBe(true);
-    expect(iaAtiende({ tipos: ["proveedor"], oportunidadAbierta: { tipo: null } })).toBe(true);
-    expect(iaAtiende({ tipos: [], oportunidadAbierta: { tipo: "alquiler" } })).toBe(false);
-    expect(iaAtiende({ tipos: [], oportunidadAbierta: { tipo: "inmobiliaria" } })).toBe(false);
+  it("v14 — con oportunidades abiertas, la IA atiende si alguna está a su cargo", () => {
+    expect(iaAtiende({ tipos: [], oportunidadesAbiertas: [{ responsableIa: true }], chatIa: false })).toBe(true);
+    expect(iaAtiende({ tipos: [], oportunidadesAbiertas: [{ responsableIa: false }], chatIa: true })).toBe(false);
+    expect(
+      iaAtiende({ tipos: [], oportunidadesAbiertas: [{ responsableIa: false }, { responsableIa: true }], chatIa: false })
+    ).toBe(true);
   });
 
-  it("sin oportunidad, no atiende Proveedor, Propio ni Inmobiliaria", () => {
-    expect(iaAtiende({ tipos: [], oportunidadAbierta: null })).toBe(true);
-    expect(iaAtiende({ tipos: ["cliente"], oportunidadAbierta: null })).toBe(true);
-    for (const t of ["proveedor", "propio", "inmobiliaria"]) {
-      expect(iaAtiende({ tipos: ["cliente", t], oportunidadAbierta: null })).toBe(false);
-    }
+  it("v14 — sin oportunidad abierta, si el chat está asignado a la IA; nunca uno de la empresa", () => {
+    expect(iaAtiende({ tipos: [], oportunidadesAbiertas: [], chatIa: true })).toBe(true);
+    expect(iaAtiende({ tipos: [], oportunidadesAbiertas: [], chatIa: false })).toBe(false);
+    expect(iaAtiende({ tipos: ["propio"], oportunidadesAbiertas: [], chatIa: true })).toBe(false);
   });
 
   it("la lista se ordena y descarta lo inválido", () => {
