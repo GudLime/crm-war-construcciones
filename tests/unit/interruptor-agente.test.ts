@@ -75,8 +75,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("el despacho respeta el interruptor", () => {
-  it("encendido: se encola el turno", async () => {
-    cola.push([CONV_ABIERTA], [{ enabled: true }]);
+  it("encendido y con el chat a cargo de la IA: se encola el turno", async () => {
+    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [], chatIa: true }], []);
     await despacharAlCerebro("cv_1", "org_1", "msg_1");
     expect(encolarDespacho).toHaveBeenCalledWith({
       organizationId: "org_1",
@@ -97,26 +97,24 @@ describe("el despacho respeta el interruptor", () => {
     expect(encolarDespacho).not.toHaveBeenCalled();
   });
 
-  it("v4 — sin oportunidad, un proveedor o una inmobiliaria no van a la IA", async () => {
-    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: ["inmobiliaria"] }], []);
+  it("v14 — sin oportunidad, solo si el chat está asignado a la IA", async () => {
+    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [], chatIa: false }], []);
     await despacharAlCerebro("cv_1", "org_1", "msg_1");
-    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: ["cliente", "proveedor"] }], []);
-    await despacharAlCerebro("cv_1", "org_1", "msg_1");
-    expect(encolarDespacho).not.toHaveBeenCalled();
-  });
-
-  it("v4 — una oportunidad de Alquiler la atiende una persona", async () => {
-    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [] }], [{ tipo: "alquiler" }]);
+    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: ["propio"], chatIa: true }], []);
     await despacharAlCerebro("cv_1", "org_1", "msg_1");
     expect(encolarDespacho).not.toHaveBeenCalled();
   });
 
-  it("v4 — con oportunidad de Venta, o sin oportunidad ni tipo, sí va a la IA", async () => {
-    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [] }], []);
+  it("v14 — una oportunidad a cargo de una persona no va a la IA", async () => {
+    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [], chatIa: true }], [{ responsableIa: false }]);
     await despacharAlCerebro("cv_1", "org_1", "msg_1");
-    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: ["proveedor"] }], [{ tipo: "venta" }]);
+    expect(encolarDespacho).not.toHaveBeenCalled();
+  });
+
+  it("v14 — una oportunidad abierta a cargo de la IA sí va a la IA", async () => {
+    cola.push([CONV_ABIERTA], [{ enabled: true }], [{ tiposContacto: [], chatIa: false }], [{ responsableIa: true }]);
     await despacharAlCerebro("cv_1", "org_1", "msg_1");
-    expect(encolarDespacho).toHaveBeenCalledTimes(2);
+    expect(encolarDespacho).toHaveBeenCalledTimes(1);
   });
 
   it("la conversación pausada sigue mandando, aunque el interruptor esté encendido", async () => {

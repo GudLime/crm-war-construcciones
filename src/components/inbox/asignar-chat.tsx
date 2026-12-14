@@ -119,9 +119,8 @@ export function MenuAsignarChat({
     if (res?.status === 409) {
       const cuerpo = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
       if (cuerpo?.error?.code === "sin_oportunidad") {
-        // Al agente se le asigna siempre con una oportunidad: directo a crearla.
-        if (d.userId === AGENTE) setCreando(d);
-        else setPreguntando(d);
+        // v14 — También al agente se le puede asignar solo el chat.
+        setPreguntando(d);
         return;
       }
     }

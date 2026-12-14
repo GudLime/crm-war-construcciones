@@ -44,10 +44,7 @@ export const POST = withAdmin(async (session, req: Request, ctx: Params) => {
     let op = await oportunidadAbierta(org, contactId);
     if (!op && body.data.soloChat) {
       // v11 — El chat solo: lo ven y lo contestan; si después se crea la
-      // oportunidad, nace con estas personas. El agente no tiene chats sueltos.
-      if (body.data.userId === ASIGNAR_A_IA) {
-        return apiError(422, "invalid_body", "Al agente se le asigna con una oportunidad");
-      }
+      // oportunidad, nace con estas personas. v14 — También a la IA.
       const ok = await asignarChat(org, contactId, body.data.userId, body.data.secundarios ?? []);
       if (!ok) return apiError(422, "invalid_body", "Alguna de esas personas no es del equipo");
       await avisarConversaciones(org, contactId);
