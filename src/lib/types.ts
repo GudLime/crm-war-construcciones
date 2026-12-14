@@ -44,6 +44,8 @@ export type ConversationDto = {
    */
   composer: { media: boolean; structured: boolean; quoteReply: boolean };
   preview: string | null;
+  /** v12 — Archivada a mano: sale de la Bandeja hasta que el contacto vuelva a escribir. */
+  archivada?: boolean;
   /** 018: el anuncio que abrió la conversación, para la marca de la lista. */
   anuncio: {
     headline: string | null;

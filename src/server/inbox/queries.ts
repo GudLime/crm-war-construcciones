@@ -224,13 +224,14 @@ export function serializeConversation(
     },
     preview,
     anuncio,
+    archivada: Boolean(c.archivadaAt),
   };
 }
 
 export async function updateConversation(
   organizationId: string,
   conversationId: string,
-  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean }
+  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean; archivada?: boolean }
 ) {
   const db = getDb();
   const set: Record<string, unknown> = { updatedAt: new Date() };
@@ -245,6 +246,8 @@ export async function updateConversation(
     set.aiEnabled = patch.aiEnabled ?? true;
   }
   if (patch.markRead) set.unreadCount = 0;
+  // v12 — Archivar a mano (un mensaje nuevo del contacto la desarchiva).
+  if (patch.archivada !== undefined) set.archivadaAt = patch.archivada ? new Date() : null;
 
   const updated = await db
     .update(schema.conversation)

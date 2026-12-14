@@ -21,6 +21,6 @@ describe("0051 — asignación automática de leads de Meta", () => {
   });
 
   it("el ajuste viene apagado si no se manda el mapa", () => {
-    expect(asignacionSchema.parse({ activa: false })).toEqual({ activa: false, porEdificio: {} });
+    expect(asignacionSchema.parse({ activa: false })).toEqual({ activa: false, porEdificio: {}, reglas: [] });
   });
 });
