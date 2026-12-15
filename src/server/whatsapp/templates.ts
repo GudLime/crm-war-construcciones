@@ -310,7 +310,9 @@ export function importableTemplate(remote: RemoteTemplate): {
     if (type === "BUTTONS") {
       const ok = (c.buttons ?? []).every((b) => {
         const t = (b.type ?? "").toUpperCase();
-        if (t === "QUICK_REPLY" || t === "PHONE_NUMBER") return true;
+        // v15 — VOICE_CALL es el botón «Llamar» por WhatsApp (el del
+        // Administrador); como el de teléfono, no pide parámetros al enviar.
+        if (t === "QUICK_REPLY" || t === "PHONE_NUMBER" || t === "VOICE_CALL") return true;
         return t === "URL" && !VARIABLE_RE.test(b.url ?? "");
       });
       if (!ok) return null;
