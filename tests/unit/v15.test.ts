@@ -67,6 +67,24 @@ describe("v15 — variables con nombre y encabezado con variable", () => {
     expect(valoresDeMapeo(mapeoPorNombre([], claves), 4, datos)).toEqual(["Sebastián", "Lucía", "Olazábal", ""]);
   });
 
+  it("el botón «Llamar» por WhatsApp (VOICE_CALL) no impide importarla — caso real no_atiende", () => {
+    expect(
+      importableTemplate({
+        id: "100",
+        name: "no_atiende",
+        language: "es_AR",
+        status: "APPROVED",
+        category: "MARKETING",
+        components: [
+          { type: "HEADER", format: "TEXT", text: "{{agente}}" },
+          { type: "BODY", text: noResponde.body },
+          { type: "FOOTER", text: "WAR Construcciones" },
+          { type: "BUTTONS", buttons: [{ type: "VOICE_CALL", text: "Llamar" }] },
+        ],
+      })
+    ).toMatchObject({ name: "no_atiende", header: "{{agente}}" });
+  });
+
   it("no_responde ahora se importa, con su encabezado", () => {
     expect(
       importableTemplate({
