@@ -75,3 +75,92 @@ export function renderBody(body: string, variables: string[] = []): string {
     return variables[Number(index) - 1] ?? "";
   });
 }
+
+/**
+ * v15 — Variables de una plantilla, en el orden en que se completan: primero
+ * las del encabezado (texto) y después las del cuerpo. Una plantilla creada
+ * en el Administrador de WhatsApp puede usar variables CON NOMBRE
+ * (`{{nombre}}`, `{{edificio}}`) en lugar de numeradas: Meta las recibe con
+ * su `parameter_name`. Con números, el encabezado y el cuerpo numeran cada uno
+ * desde {{1}}.
+ */
+export type VariablePlantilla = { clave: string; en: "header" | "body" };
+export type TextosPlantilla = { body: string; header?: string | null };
+
+const VARIABLE_CON_NOMBRE = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/g;
+
+/** ¿Usa variables con nombre? (basta una, en el encabezado o en el cuerpo). */
+export function conNombre(t: TextosPlantilla): boolean {
+  return new RegExp(VARIABLE_CON_NOMBRE.source).test(`${t.header ?? ""} ${t.body}`);
+}
+
+function clavesDe(texto: string, nombradas: boolean): string[] {
+  if (!texto) return [];
+  if (!nombradas) return variableIndexes(texto).map(String);
+  const vistas: string[] = [];
+  for (const m of texto.matchAll(VARIABLE_CON_NOMBRE)) if (!vistas.includes(m[1]!)) vistas.push(m[1]!);
+  return vistas;
+}
+
+export function variablesDePlantilla(t: TextosPlantilla): VariablePlantilla[] {
+  const nombradas = conNombre(t);
+  const header = clavesDe(t.header ?? "", nombradas).map((clave) => ({ clave, en: "header" as const }));
+  const body = nombradas
+    ? clavesDe(t.body, true)
+    : Array.from({ length: countVariables(t.body) }, (_, i) => String(i + 1));
+  return [...header, ...body.map((clave) => ({ clave, en: "body" as const }))];
+}
+
+/** Cuántos valores pide la plantilla (encabezado + cuerpo). */
+export function cantidadDeVariables(t: TextosPlantilla): number {
+  return variablesDePlantilla(t).length;
+}
+
+/** Cómo se muestra una variable: `{{nombre}}`, o `{{1}}` / `encabezado {{1}}`. */
+export function etiquetaVariable(v: VariablePlantilla, nombradas: boolean): string {
+  return nombradas || v.en === "body" ? `{{${v.clave}}}` : `encabezado {{${v.clave}}}`;
+}
+
+/** El encabezado y el cuerpo con los valores puestos (en el orden de `variablesDePlantilla`). */
+export function renderPlantilla(t: TextosPlantilla, valores: string[] = []): { header: string | null; body: string } {
+  const vars = variablesDePlantilla(t);
+  const nombradas = conNombre(t);
+  const poner = (texto: string, en: VariablePlantilla["en"]) =>
+    texto.replace(nombradas ? VARIABLE_CON_NOMBRE : VARIABLE_REGEX, (m, clave: string) => {
+      const i = vars.findIndex((v) => v.en === en && v.clave === String(nombradas ? clave : Number(clave)));
+      return i >= 0 ? (valores[i] ?? "") : m;
+    });
+  return { header: t.header ? poner(t.header, "header") : null, body: poner(t.body, "body") };
+}
+
+/** El texto completo que queda en el chat: encabezado en negrita y cuerpo. */
+export function textoDePlantilla(t: TextosPlantilla, valores: string[] = []): string {
+  const r = renderPlantilla(t, valores);
+  return r.header ? `*${r.header}*\n${r.body}` : r.body;
+}
+
+/** Los `components` del envío a Meta: encabezado y cuerpo, cada valor con su nombre si la plantilla los usa. */
+export function componentesDeEnvio(
+  t: TextosPlantilla,
+  valores: string[]
+): { type: "header" | "body"; parameters: { type: "text"; text: string; parameter_name?: string }[] }[] {
+  const vars = variablesDePlantilla(t);
+  const nombradas = conNombre(t);
+  const de = (en: VariablePlantilla["en"]) =>
+    vars
+      .map((v, i) => ({ v, text: valores[i] ?? "" }))
+      .filter(({ v }) => v.en === en)
+      .map(({ v, text }) => (nombradas ? { type: "text" as const, parameter_name: v.clave, text } : { type: "text" as const, text }));
+  const out: ReturnType<typeof componentesDeEnvio> = [];
+  const header = de("header");
+  const body = de("body");
+  if (header.length) out.push({ type: "header", parameters: header });
+  if (body.length) out.push({ type: "body", parameters: body });
+  return out;
+}
+
+/** La etiqueta de la variable `i` (0-based) de una plantilla: `{{nombre}}` o `{{2}}`. */
+export function etiquetaDeVariable(t: TextosPlantilla, i: number): string {
+  const v = variablesDePlantilla(t)[i];
+  return v ? etiquetaVariable(v, conNombre(t)) : `{{${i + 1}}}`;
+}

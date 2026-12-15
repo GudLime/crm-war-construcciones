@@ -24,6 +24,7 @@ export async function datosParaPlantilla(organizationId: string, contactId: stri
       id: op.id,
       edificioId: op.edificioId,
       vendedor: schema.user.name,
+      responsableIa: op.responsableIa,
       unidad: sql<string | null>`(select d.unidad from ${schema.departamento} d where d.id = ${op.departamentoId})`,
     })
     .from(op)
@@ -80,6 +81,17 @@ export async function datosParaPlantilla(organizationId: string, contactId: stri
     edificio = e?.nombre ?? null;
   }
 
+  // v15 — Con la oportunidad a cargo de la IA, el «vendedor» es el agente.
+  let vendedor = o?.vendedor ?? null;
+  if (!vendedor && o?.responsableIa) {
+    const [a] = await db
+      .select({ name: schema.agentProfile.name })
+      .from(schema.agentProfile)
+      .where(eq(schema.agentProfile.organizationId, organizationId))
+      .limit(1);
+    vendedor = a?.name ?? null;
+  }
+
   const proxima = visita[0]?.at;
   const fmtDia = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", timeZone: tz });
   const fmtHora = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz });
@@ -88,7 +100,7 @@ export async function datosParaPlantilla(organizationId: string, contactId: stri
     nombre: primero(contacto.name),
     edificio,
     ambientes: textoAmbientes(ambientes.map((a) => a.n)),
-    vendedor: primero(o?.vendedor),
+    vendedor: primero(vendedor),
     fecha_visita: proxima ? `${fmtDia.format(proxima)} a las ${fmtHora.format(proxima)}` : null,
     dia_visita: proxima ? fmtDia.format(proxima) : null,
     hora_visita: proxima ? fmtHora.format(proxima) : null,

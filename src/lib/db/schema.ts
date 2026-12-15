@@ -792,6 +792,8 @@ export const template = pgTable(
     language: text("language").notNull(),
     category: text("category").notNull(),
     body: text("body").notNull(),
+    /** 0083 — v15: encabezado de texto de una plantilla traída de Meta (puede tener una variable). */
+    header: text("header"),
     status: text("status", {
       enum: ["draft", "pending", "approved", "rejected"],
     })

@@ -88,6 +88,7 @@ describe("importableTemplate (065, puerto de la spec 101: importar lo que ya est
       language: "en_US",
       category: "UTILITY",
       body: "Welcome and congratulations!!",
+      header: "Hello World",
       status: "approved",
       waTemplateId: "1234",
       rejectionReason: null,
@@ -125,7 +126,6 @@ describe("importableTemplate (065, puerto de la spec 101: importar lo que ya est
       components: [{ type: "BODY", text: "Hola" }, c],
     });
     expect(importableTemplate(con({ type: "HEADER", format: "IMAGE" }))).toBeNull();
-    expect(importableTemplate(con({ type: "HEADER", format: "TEXT", text: "Hola {{1}}" }))).toBeNull();
     expect(
       importableTemplate(con({ type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.com/{{1}}" }] }))
     ).toBeNull();
