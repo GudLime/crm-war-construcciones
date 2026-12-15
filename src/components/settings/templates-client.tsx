@@ -16,9 +16,13 @@ import {
 } from "lucide-react";
 import type { TemplateDto } from "@/lib/types";
 import {
+  cantidadDeVariables,
+  conNombre,
   countVariables,
+  etiquetaVariable,
   renderBody,
   templateWarnings,
+  variablesDePlantilla,
   validateBodyVariables,
 } from "@/lib/templates";
 import {
@@ -28,7 +32,7 @@ import {
   templateLanguageName,
 } from "@/lib/template-languages";
 import { cn } from "@/lib/utils";
-import { CAMPOS_MAPEO, ENTRADA_MANUAL, etiquetaEntrada, MAX_VARIABLES, PREFIJO_TEXTO } from "@/lib/plantilla-mapeo";
+import { CAMPOS_MAPEO, campoPorNombre, ENTRADA_MANUAL, etiquetaEntrada, MAX_VARIABLES, PREFIJO_TEXTO } from "@/lib/plantilla-mapeo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -238,7 +242,8 @@ export function TemplatesClient() {
                     {STATUS_BADGE[t.status].label}
                   </Badge>
                 </div>
-                <p className="mt-3 whitespace-pre-wrap text-sm">{t.body}</p>
+                {t.header && <p className="mt-3 whitespace-pre-wrap text-sm font-semibold">{t.header}</p>}
+                <p className={cn("whitespace-pre-wrap text-sm", t.header ? "mt-1" : "mt-3")}>{t.body}</p>
                 <p
                   className={cn(
                     "mt-3 text-xs",
@@ -249,7 +254,7 @@ export function TemplatesClient() {
                     ? `Motivo del rechazo: ${t.rejectionReason}. ${STATUS_BADGE.rejected.hint}`
                     : STATUS_BADGE[t.status].hint}
                 </p>
-                {countVariables(t.body) > 0 && (
+                {cantidadDeVariables(t) > 0 && (
                   <MapeoVariables
                     template={t}
                     global={mapeoGlobal}
@@ -755,7 +760,10 @@ function MapeoVariables({
   global: string[];
   onGuardado: (t: TemplateDto) => void;
 }) {
-  const n = countVariables(template.body);
+  // v15 — Con variables con nombre, cada una toma el dato que dice su nombre.
+  const vars = variablesDePlantilla(template);
+  const nombradas = conNombre(template);
+  const n = vars.length;
   const [propio, setPropio] = useState<string[]>(() => Array.from({ length: n }, (_, i) => template.mapeoPropio[i] ?? ""));
   const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
 
@@ -782,17 +790,27 @@ function MapeoVariables({
       <p className="text-xs font-medium">
         Datos de cada variable
         <span className="ml-1.5 font-normal text-muted-foreground">
-          {textoEstado(estado, "Toman lo de Variables; cambialo acá solo si esta plantilla lo usa distinto.")}
+          {textoEstado(
+            estado,
+            nombradas
+              ? "Cada una toma el dato que dice su nombre; cambialo acá si hace falta."
+              : "Toman lo de Variables; cambialo acá solo si esta plantilla lo usa distinto."
+          )}
         </span>
       </p>
       {propio.map((entrada, i) => (
         <div key={i} className="flex items-center gap-2">
-          <span className="w-10 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
+          <span className="min-w-10 shrink-0 font-mono text-xs">{vars[i] ? etiquetaVariable(vars[i], nombradas) : `{{${i + 1}}}`}</span>
           <SelectorDato
             entrada={entrada}
-            etiqueta={`Dato de {{${i + 1}}}`}
+            etiqueta={`Dato de ${vars[i] ? etiquetaVariable(vars[i], nombradas) : `{{${i + 1}}}`}`}
             primeras={[
-              ["", `Como en Variables (${etiquetaEntrada(global[i])})`],
+              [
+                "",
+                nombradas
+                  ? `Según el nombre (${etiquetaEntrada(campoPorNombre(vars[i]?.clave ?? "") ?? "")})`
+                  : `Como en Variables (${etiquetaEntrada(global[i])})`,
+              ],
               [ENTRADA_MANUAL, "A mano"],
             ]}
             onCambio={(v) => void guardar(i, v)}

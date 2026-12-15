@@ -24,7 +24,7 @@ import { ResultadoLlamada, type ControlLlamada } from "./resultado-llamada";
 import { ExtraCitaVisita } from "@/components/extensiones/cita-visita";
 import { aLocal, mensajeDe } from "./ui";
 import { useDatosPlantilla } from "@/components/inbox/template-sender";
-import { countVariables, renderBody } from "@/lib/templates";
+import { cantidadDeVariables, etiquetaDeVariable, textoDePlantilla } from "@/lib/templates";
 import { etiquetaEntrada, valoresDeMapeo } from "@/lib/plantilla-mapeo";
 import type { TemplateDto } from "@/lib/types";
 
@@ -178,13 +178,13 @@ export function VentanaTarea({
 
   const datosPlantilla = useDatosPlantilla(tarea?.contactId);
   const plantilla = plantillas.find((t) => t.id === plantillaId) ?? null;
-  const cantidadVariables = plantilla ? countVariables(plantilla.body) : 0;
+  const cantidadVariables = plantilla ? cantidadDeVariables(plantilla) : 0;
   const valores = Array.from({ length: cantidadVariables }, (_, i) => variables[i] ?? "");
 
   function elegirPlantilla(id: string) {
     setPlantillaId(id);
     const t = plantillas.find((x) => x.id === id);
-    setVariables(t ? valoresDeMapeo(t.mapeo, countVariables(t.body), datosPlantilla) : []);
+    setVariables(t ? valoresDeMapeo(t.mapeo, cantidadDeVariables(t), datosPlantilla) : []);
   }
 
   type Cambios = Partial<{
@@ -314,7 +314,7 @@ export function VentanaTarea({
     if (forma === "plantilla") {
       if (!plantilla) return "Elegí la plantilla";
       const falta = valores.findIndex((v) => !v.trim());
-      if (falta !== -1) return `Completá el valor de {{${falta + 1}}}`;
+      if (falta !== -1) return `Completá el valor de ${etiquetaDeVariable(plantilla, falta)}`;
       return null;
     }
     return mensaje.trim() ? null : "Escribí el mensaje antes de mandarlo";
@@ -582,7 +582,7 @@ export function VentanaTarea({
             valores.map((v, i) => (
               <label key={i} className="block">
                 <span className="mb-1 block text-[12px] text-text-3">
-                  {`{{${i + 1}}}`}
+                  {etiquetaDeVariable(plantilla, i)}
                   {plantilla.mapeo[i] ? ` · ${etiquetaEntrada(plantilla.mapeo[i])}` : ""}
                 </span>
                 <Input
@@ -601,7 +601,7 @@ export function VentanaTarea({
             ))}
           {plantilla && (
             <p className="whitespace-pre-wrap rounded-md bg-subtle p-2.5 text-[12.5px] text-text-2">
-              {renderBody(plantilla.body, valores.map((v, i) => v || `{{${i + 1}}}`))}
+              {textoDePlantilla(plantilla, valores.map((v, i) => v || etiquetaDeVariable(plantilla, i)))}
             </p>
           )}
         </div>

@@ -68,6 +68,38 @@ export function mapeoEfectivo(global: readonly string[] | undefined, propio: rea
   });
 }
 
+/**
+ * v15 — Qué campo del CRM corresponde a una variable con nombre de Meta:
+ * `{{nombre}}` → Nombre del contacto, `{{edificio}}` → Edificio, `{{agente}}`
+ * → el responsable… Sin parecido, null (a mano).
+ */
+const ALIAS: Record<string, CampoMapeo> = {
+  nombre: "nombre", cliente: "nombre", contacto: "nombre", nombre_cliente: "nombre", nombre_contacto: "nombre",
+  edificio: "edificio", proyecto: "edificio", emprendimiento: "edificio", obra: "edificio",
+  ambientes: "ambientes", tipologia: "ambientes",
+  vendedor: "vendedor", vendedora: "vendedor", agente: "vendedor", asesor: "vendedor", asesora: "vendedor",
+  responsable: "vendedor", operador: "vendedor",
+  fecha_visita: "fecha_visita", fecha: "fecha_visita", visita: "fecha_visita",
+  dia_visita: "dia_visita", dia: "dia_visita", hora_visita: "hora_visita", hora: "hora_visita",
+  unidad: "unidad", departamento: "unidad", depto: "unidad",
+};
+export function campoPorNombre(clave: string): CampoMapeo | null {
+  return ALIAS[clave.trim().toLowerCase()] ?? null;
+}
+
+/**
+ * v15 — `mapeoEfectivo` para una plantilla con variables con nombre: lo
+ * propio si lo cambió; si no, el campo que dice el nombre. El global (por
+ * número) no aplica.
+ */
+export function mapeoPorNombre(propio: readonly string[] | undefined, claves: readonly string[]): string[] {
+  return claves.map((clave, i) => {
+    const p = propio?.[i] ?? "";
+    if (p === ENTRADA_MANUAL) return "";
+    return p || campoPorNombre(clave) || "";
+  });
+}
+
 /** Los `n` valores de una plantilla, en orden. */
 export function valoresDeMapeo(mapeo: readonly string[] | undefined, n: number, datos: DatosPlantilla): string[] {
   return Array.from({ length: n }, (_, i) => valorDeEntrada(mapeo?.[i], datos));
