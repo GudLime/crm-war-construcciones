@@ -9,14 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useDatosPlantilla } from "@/components/inbox/template-sender";
 import { valoresDeMapeo } from "@/lib/plantilla-mapeo";
-
-/** Cuenta {{1}}..{{n}} igual que el servidor, para pedir sus valores. */
-function countVariables(body: string): number {
-  const found = new Set(
-    Array.from(body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)).map((m) => m[1])
-  );
-  return found.size;
-}
+import { cantidadDeVariables, conNombre, etiquetaVariable, variablesDePlantilla } from "@/lib/templates";
 
 /**
  * Abrir conversación con quien nunca ha escrito.
@@ -50,14 +43,16 @@ export function StartConversation({
   }, []);
 
   const elegida = templates?.find((t) => t.id === templateId) ?? null;
-  const nVars = elegida ? countVariables(elegida.body) : 0;
+  const variables = elegida ? variablesDePlantilla(elegida) : [];
+  const nombradas = elegida ? conNombre(elegida) : false;
+  const nVars = variables.length;
 
   // v9 — Las variables se precargan con los datos del CRM (editables).
   const datos = useDatosPlantilla(contactId);
   useEffect(() => {
     if (!elegida) return;
     setVars((actuales) =>
-      actuales.some((v) => v?.trim()) ? actuales : valoresDeMapeo(elegida.mapeo, countVariables(elegida.body), datos)
+      actuales.some((v) => v?.trim()) ? actuales : valoresDeMapeo(elegida.mapeo, cantidadDeVariables(elegida), datos)
     );
   }, [elegida, datos]);
 
@@ -128,7 +123,8 @@ export function StartConversation({
       </Select>
 
       {elegida && (
-        <p className="rounded-md border bg-subtle px-3 py-2 text-[12px] text-text-2">
+        <p className="whitespace-pre-line rounded-md border bg-subtle px-3 py-2 text-[12px] text-text-2">
+          {elegida.header && <strong className="block">{elegida.header}</strong>}
           {elegida.body}
         </p>
       )}
@@ -138,7 +134,7 @@ export function StartConversation({
           key={i}
           value={vars[i] ?? ""}
           aria-label={`Valor de la variable ${i + 1}`}
-          placeholder={`Valor de {{${i + 1}}}`}
+          placeholder={`Valor de ${variables[i] ? etiquetaVariable(variables[i], nombradas) : `{{${i + 1}}}`}`}
           onChange={(e) => {
             const next = [...vars];
             next[i] = e.target.value;
