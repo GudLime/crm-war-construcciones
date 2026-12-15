@@ -20,15 +20,15 @@ import { useVocabulario } from "@/components/vocabulario";
 import { etiqueta, TIPOS_TAREA } from "@/lib/ventas";
 import { cn } from "@/lib/utils";
 import type { TemplateDto } from "@/lib/types";
-import { countVariables, renderBody } from "@/lib/templates";
+import { cantidadDeVariables, etiquetaDeVariable, textoDePlantilla } from "@/lib/templates";
 import { etiquetaEntrada } from "@/lib/plantilla-mapeo";
 
 /** v13 — La plantilla con cada variable escrita como el dato que la completa. */
 function vistaPlantilla(t: TemplateDto): string {
-  const n = countVariables(t.body);
-  return renderBody(
-    t.body,
-    Array.from({ length: n }, (_, i) => (t.mapeo[i] ? `[${etiquetaEntrada(t.mapeo[i])}]` : `{{${i + 1}}}`))
+  const n = cantidadDeVariables(t);
+  return textoDePlantilla(
+    t,
+    Array.from({ length: n }, (_, i) => (t.mapeo[i] ? `[${etiquetaEntrada(t.mapeo[i])}]` : etiquetaDeVariable(t, i)))
   );
 }
 

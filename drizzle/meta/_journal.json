@@ -680,6 +680,13 @@
       "when": 1795669600000,
       "tag": "0082_chat_ia",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795680400000,
+      "tag": "0083_plantilla_encabezado",
+      "breakpoints": true
     }
   ]
 }

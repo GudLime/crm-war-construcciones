@@ -1,11 +1,16 @@
 import { and, eq } from "drizzle-orm";
 import {
+  cantidadDeVariables,
+  componentesDeEnvio,
+  conNombre,
   countVariables,
   renderBody,
+  textoDePlantilla,
   validateBodyVariables,
+  variablesDePlantilla,
 } from "@/lib/templates";
 import { getDb, schema } from "@/lib/db";
-import { mapeoEfectivo } from "@/lib/plantilla-mapeo";
+import { mapeoEfectivo, mapeoPorNombre } from "@/lib/plantilla-mapeo";
 import { newId } from "@/lib/db/ids";
 import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/client";
 import { destinatarioMeta } from "@/lib/meta/destinatario";
@@ -60,6 +65,13 @@ type TemplateRow = typeof schema.template.$inferSelect;
  * v10 — `mapeo` es lo que vale cada número (lo propio o el global) y
  * `mapeoPropio`, lo que cambió esta plantilla. Sin `global`, lo propio.
  */
+export function mapeoDePlantilla(t: Pick<TemplateRow, "body" | "header" | "mapeo">, global: readonly string[] = []): string[] {
+  const vars = variablesDePlantilla(t);
+  return conNombre(t)
+    ? mapeoPorNombre(t.mapeo ?? [], vars.map((v) => v.clave))
+    : mapeoEfectivo(global, t.mapeo ?? [], vars.length);
+}
+
 export function serializeTemplate(t: TemplateRow, global: readonly string[] = []) {
   return {
     id: t.id,
@@ -67,9 +79,10 @@ export function serializeTemplate(t: TemplateRow, global: readonly string[] = []
     language: t.language,
     category: t.category,
     body: t.body,
+    header: t.header ?? null,
     status: t.status,
     rejectionReason: t.rejectionReason,
-    mapeo: mapeoEfectivo(global, t.mapeo ?? [], countVariables(t.body)),
+    mapeo: mapeoDePlantilla(t, global),
     mapeoPropio: t.mapeo ?? [],
   };
 }
@@ -250,7 +263,7 @@ export type RemoteTemplate = {
   components?: RemoteComponent[];
 };
 
-const VARIABLE_RE = /\{\{\s*\d+\s*\}\}/;
+const VARIABLE_RE = /\{\{\s*[a-z0-9_]+\s*\}\}/;
 
 /**
  * 065 (puerto de la spec 101 de un fork): convierte una plantilla que ya
@@ -266,6 +279,7 @@ export function importableTemplate(remote: RemoteTemplate): {
   language: string;
   category: string;
   body: string;
+  header: string | null;
   status: TemplateRow["status"];
   waTemplateId: string | null;
   rejectionReason: string | null;
@@ -276,15 +290,23 @@ export function importableTemplate(remote: RemoteTemplate): {
   if (category !== "UTILITY" && category !== "MARKETING") return null;
   const components = remote.components ?? [];
   const body = components.find((c) => (c.type ?? "").toUpperCase() === "BODY")?.text;
-  if (!body || validateBodyVariables(body)) return null;
+  if (!body) return null;
+  // v15 — El encabezado de texto puede llevar variables, y las variables
+  // pueden ir con nombre ({{nombre}}) en lugar de numeradas.
+  let header: string | null = null;
+  for (const c of components) {
+    if ((c.type ?? "").toUpperCase() !== "HEADER") continue;
+    if ((c.format ?? "TEXT").toUpperCase() !== "TEXT") return null;
+    header = c.text?.trim() || null;
+  }
+  if (!conNombre({ body, header })) {
+    if (validateBodyVariables(body)) return null;
+    if (header && countVariables(header) > 1) return null;
+  }
+  if (cantidadDeVariables({ body, header }) > 10) return null;
   for (const c of components) {
     const type = (c.type ?? "").toUpperCase();
-    if (type === "BODY" || type === "FOOTER") continue;
-    if (type === "HEADER") {
-      if ((c.format ?? "TEXT").toUpperCase() !== "TEXT") return null;
-      if (VARIABLE_RE.test(c.text ?? "")) return null;
-      continue;
-    }
+    if (type === "BODY" || type === "FOOTER" || type === "HEADER") continue;
     if (type === "BUTTONS") {
       const ok = (c.buttons ?? []).every((b) => {
         const t = (b.type ?? "").toUpperCase();
@@ -301,6 +323,7 @@ export function importableTemplate(remote: RemoteTemplate): {
     language: remote.language,
     category,
     body,
+    header,
     status,
     waTemplateId: remote.id ?? null,
     rejectionReason: remote.rejected_reason ?? null,
@@ -389,12 +412,19 @@ export async function syncTemplates(organizationId: string): Promise<number> {
     // Meta reclasifica la categoría al aprobar (una UTILITY puede volverse
     // MARKETING, lo que cambia el costo por conversación): es autoridad.
     const category = remote.category ?? match.category;
-    if (match.status === status && match.category === category) continue;
+    // v15 — El encabezado de texto, que antes no se guardaba (para la vista previa y sus variables).
+    const remoteHeader =
+      (remote.components ?? []).find(
+        (c) => (c.type ?? "").toUpperCase() === "HEADER" && (c.format ?? "TEXT").toUpperCase() === "TEXT"
+      )?.text?.trim() || null;
+    const header = remoteHeader ?? match.header;
+    if (match.status === status && match.category === category && match.header === header) continue;
     await db
       .update(schema.template)
       .set({
         status,
         category,
+        header,
         rejectionReason: remote.rejected_reason ?? null,
         waTemplateId: match.waTemplateId ?? remote.id ?? null,
         updatedAt: new Date(),
@@ -463,7 +493,7 @@ export async function sendTemplate(input: {
   }
   // Meta exige EXACTAMENTE un parámetro por variable del cuerpo: si sobran o
   // falta alguno responde 132000 (plantilla y parámetros no coinciden).
-  const variableCount = countVariables(template.body);
+  const variableCount = cantidadDeVariables(template);
   const values = (input.variables ?? [])
     .slice(0, variableCount)
     .map((v) => v.trim());
@@ -530,16 +560,8 @@ export async function sendTemplate(input: {
     template: {
       name: template.name,
       language: { code: template.language },
-      ...(variableCount > 0
-        ? {
-            components: [
-              {
-                type: "body",
-                parameters: values.map((text) => ({ type: "text", text })),
-              },
-            ],
-          }
-        : {}),
+      // v15 — Encabezado y cuerpo; con variables con nombre, cada valor lleva su `parameter_name`.
+      ...(variableCount > 0 ? { components: componentesDeEnvio(template, values) } : {}),
     },
   });
 
@@ -552,7 +574,7 @@ export async function sendTemplate(input: {
       waMessageId,
       direction: "out",
       type: "template",
-      text: renderBody(template.body, values),
+      text: textoDePlantilla(template, values),
       status: "pending",
       origin: "template",
     })

@@ -129,6 +129,8 @@ export type TemplateDto = {
   language: string;
   category: string;
   body: string;
+  /** v15 — Encabezado de texto (plantillas traídas de Meta); puede tener una variable. */
+  header: string | null;
   status: "draft" | "pending" | "approved" | "rejected";
   rejectionReason: string | null;
   /** v9 — Qué dato del CRM va en cada variable (v10: lo propio o, si no, el global). */

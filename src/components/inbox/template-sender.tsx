@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
-import { countVariables } from "@/lib/templates";
+import { cantidadDeVariables, conNombre, etiquetaVariable, variablesDePlantilla } from "@/lib/templates";
 import { etiquetaEntrada, valoresDeMapeo, type DatosPlantilla } from "@/lib/plantilla-mapeo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,9 +67,11 @@ export function TemplateSender({
   }
 
   const selected = templates.find((t) => t.id === selectedId) ?? null;
-  // El cuerpo puede llevar {{1}}..{{n}}: el número de parámetros es el índice
-  // más alto, y Meta los exige todos.
-  const variableCount = selected ? countVariables(selected.body) : 0;
+  // v15 — Las variables del encabezado y del cuerpo (numeradas o con nombre):
+  // Meta las exige todas.
+  const vars = selected ? variablesDePlantilla(selected) : [];
+  const nombradas = selected ? conNombre(selected) : false;
+  const variableCount = vars.length;
   const values = Array.from({ length: variableCount }, (_, i) => variables[i] ?? "");
   const missingValue = values.some((v) => !v.trim());
 
@@ -111,7 +113,7 @@ export function TemplateSender({
           onValueChange={(valor) => {
             setSelectedId(valor);
             const t = templates.find((x) => x.id === valor);
-            setVariables(t ? valoresDeMapeo(t.mapeo, countVariables(t.body), datos) : []);
+            setVariables(t ? valoresDeMapeo(t.mapeo, cantidadDeVariables(t), datos) : []);
           }}
           className="w-full"
         >
@@ -124,14 +126,15 @@ export function TemplateSender({
         </Select>
       </div>
       {selected && (
-        <p className="rounded-md bg-subtle p-2.5 text-xs text-muted-foreground">
+        <p className="whitespace-pre-line rounded-md bg-subtle p-2.5 text-xs text-muted-foreground">
+          {selected.header && <strong className="block text-foreground">{selected.header}</strong>}
           {selected.body}
         </p>
       )}
       {values.map((value, i) => (
         <div key={i} className="space-y-1.5">
           <Label htmlFor={`template-variable-${i + 1}`}>
-            Valor de {`{{${i + 1}}}`}
+            Valor de {vars[i] ? etiquetaVariable(vars[i], nombradas) : `{{${i + 1}}}`}
             {selected?.mapeo[i] && (
               <span className="ml-1.5 font-normal text-muted-foreground">· {etiquetaEntrada(selected.mapeo[i])}</span>
             )}

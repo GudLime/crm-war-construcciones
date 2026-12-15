@@ -6,10 +6,10 @@ import { sugerencias, type Cita, type Sugerencia } from "@/lib/sugerencias";
 import { dayIsoInTz, todayInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { businessTimezone } from "@/server/analytics/period";
 import { listarPlantillas } from "@/server/plantillas-tareas";
-import { countVariables } from "@/lib/templates";
-import { mapeoEfectivo, valoresDeMapeo } from "@/lib/plantilla-mapeo";
+import { cantidadDeVariables } from "@/lib/templates";
+import { valoresDeMapeo } from "@/lib/plantilla-mapeo";
 import { datosParaPlantilla } from "@/server/datos-plantilla";
-import { leerMapeoGlobal } from "@/server/whatsapp/templates";
+import { leerMapeoGlobal, mapeoDePlantilla } from "@/server/whatsapp/templates";
 
 /**
  * 0059 — Tareas sugeridas en el detalle de la oportunidad: arma el contexto
@@ -255,17 +255,17 @@ async function waPlantillaParaTarea(
   contactId: string | null
 ): Promise<{ templateId: string; variables: string[] } | null> {
   const [t] = await getDb()
-    .select({ body: schema.template.body, mapeo: schema.template.mapeo, status: schema.template.status })
+    .select({ body: schema.template.body, header: schema.template.header, mapeo: schema.template.mapeo, status: schema.template.status })
     .from(schema.template)
     .where(scoped(schema.template.organizationId, organizationId, eq(schema.template.id, templateId)))
     .limit(1);
   if (!t || t.status !== "approved") return null;
-  const n = countVariables(t.body);
+  const n = cantidadDeVariables(t);
   const [global, datos] = await Promise.all([
     leerMapeoGlobal(organizationId),
     contactId ? datosParaPlantilla(organizationId, contactId) : Promise.resolve({}),
   ]);
-  return { templateId, variables: valoresDeMapeo(mapeoEfectivo(global, t.mapeo ?? [], n), n, datos) };
+  return { templateId, variables: valoresDeMapeo(mapeoDePlantilla(t, global), n, datos) };
 }
 
 /** Descartar: se oculta mientras la oportunidad siga en esta etapa. */
