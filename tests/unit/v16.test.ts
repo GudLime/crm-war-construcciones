@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { armarTimeline } from "@/lib/oportunidad-detalle";
+import { nombreCompleto, nombreYApellido } from "@/lib/nombre-apellido";
 
 describe("v16 — las tareas del timeline se abren con un clic", () => {
   it("cada renglón de una tarea lleva el id de la tarea (la creada y la hecha)", () => {
@@ -27,5 +28,23 @@ describe("v16 — las tareas del timeline se abren con un clic", () => {
     const deTareas = t.filter((i) => i.icono === "tarea");
     expect(deTareas).toHaveLength(2);
     expect(deTareas.every((i) => i.tareaId === "ta_1")).toBe(true);
+  });
+});
+
+
+describe("v16 — nombre y apellido del contacto", () => {
+  it("sin cargarlos aparte, la última palabra es el apellido", () => {
+    expect(nombreYApellido({ name: "Matias Farias" })).toEqual({ nombre: "Matias", apellido: "Farias" });
+    expect(nombreYApellido({ name: "María José López" })).toEqual({ nombre: "María José", apellido: "López" });
+    expect(nombreYApellido({ name: "MF" })).toEqual({ nombre: "MF", apellido: null });
+  });
+
+  it("lo que cargó una persona manda", () => {
+    expect(nombreYApellido({ name: "MF", nombre: "Matias", apellido: "Farias" })).toEqual({
+      nombre: "Matias",
+      apellido: "Farias",
+    });
+    expect(nombreCompleto("Matias", "Farias")).toBe("Matias Farias");
+    expect(nombreCompleto("Cher", null)).toBe("Cher");
   });
 });

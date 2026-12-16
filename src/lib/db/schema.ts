@@ -180,6 +180,13 @@ export const contact = pgTable(
     nameSource: text("name_source", { enum: ["perfil", "manual"] })
       .notNull()
       .default("perfil"),
+    /**
+     * 0084 — v16: Nombre y Apellido por separado, cuando una persona los
+     * corrige. Null = se toman partiendo `name` (la última palabra es el
+     * apellido). `name` sigue siendo el nombre completo.
+     */
+    nombre: text("nombre"),
+    apellido: text("apellido"),
     notes: text("notes"),
     /**
      * Ficha de calificación que levanta un cerebro externo por
