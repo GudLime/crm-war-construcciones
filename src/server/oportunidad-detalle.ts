@@ -1,3 +1,4 @@
+import { nombreYApellido } from "@/lib/nombre-apellido";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -32,6 +33,9 @@ import { reservaDeOportunidad } from "@/server/reservas/servicio";
 export type ContactoDeOportunidad = {
   id: string;
   nombre: string;
+  /** v16 — Nombre y Apellido por separado (o partiendo el completo). */
+  primerNombre: string;
+  apellido: string | null;
   telefono: string | null;
   email: string | null;
   /** v4 — Lo que la persona es (selección múltiple). */
@@ -205,6 +209,8 @@ export async function obtenerDetalleOportunidad(
       contacto = {
         id: c.id,
         nombre: c.name,
+        primerNombre: nombreYApellido(c).nombre,
+        apellido: nombreYApellido(c).apellido,
         telefono: c.phone,
         email: c.email,
         tiposContacto: tiposValidos(c.tiposContacto),
