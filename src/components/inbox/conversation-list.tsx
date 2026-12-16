@@ -248,7 +248,8 @@ export function ConversationList({
       (!soloEmpresa || Boolean(c.contact.deLaEmpresa)) &&
       (!soloNoLeidas || c.unreadCount > 0) &&
       // v12 — Un chat archivado sale de la Bandeja; con el filtro, solo esos.
-      Boolean(c.archivada) === soloArchivados
+      // v16 — Al buscar, también aparecen los archivados (con su ícono).
+      (Boolean(c.archivada) === soloArchivados || (query.trim() !== "" && !soloArchivados))
   );
   const unreadCount = inInbox.filter((c) => c.unreadCount > 0).length;
   const cerrados = filtrado.filter((c) => c.oportunidad?.archivada);
@@ -632,6 +633,12 @@ export function ConversationList({
                               />
                             </span>
                           ) : null}
+                          {/* v16 — Archivado (aparece al buscar). */}
+                          {c.archivada && (
+                            <span title="Archivado" aria-label="Archivado" className="inline-flex shrink-0">
+                              <Archive className="size-3.5 text-text-3" />
+                            </span>
+                          )}
                           {/* v11 — Compró: el chat sigue abierto para consultas y reclamos. */}
                           {c.contact.comprador && (
                             <span className="shrink-0 rounded bg-success-tint px-1 py-px text-[10px] font-semibold uppercase leading-[14px] tracking-wide text-success-text">
