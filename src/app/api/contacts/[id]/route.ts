@@ -1,3 +1,4 @@
+import { nombreCompleto } from "@/lib/nombre-apellido";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { VALORES_TIPO_CONTACTO, type TipoContacto } from "@/lib/ventas";
@@ -54,6 +55,9 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
 
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
+  /** v16 — Nombre y Apellido por separado (la tarjeta de la oportunidad). */
+  nombre: z.string().trim().min(1, "El nombre es obligatorio").max(80).optional(),
+  apellido: z.string().trim().max(80).nullable().optional(),
   notes: z.string().max(4000).nullable().optional(),
   /** 068 — Tipo de contacto (lo decide una persona); `null` = sin clasificar. */
   /** v4 — Lo que la persona es (selección múltiple). Reemplaza la lista. */
@@ -94,6 +98,17 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (body.data.name !== undefined) {
     set.name = body.data.name;
     // Lo escribio una persona: a partir de aqui WhatsApp ya no lo pisa (#51).
+    set.nameSource = "manual";
+    // v16 — Un nombre completo nuevo se vuelve a partir solo.
+    set.nombre = null;
+    set.apellido = null;
+  }
+  // v16 — Nombre y Apellido por separado: el completo se arma con los dos.
+  if (body.data.nombre !== undefined) {
+    const apellido = body.data.apellido?.trim() || null;
+    set.nombre = body.data.nombre;
+    set.apellido = apellido;
+    set.name = nombreCompleto(body.data.nombre, apellido);
     set.nameSource = "manual";
   }
   if (body.data.notes !== undefined) set.notes = body.data.notes;
