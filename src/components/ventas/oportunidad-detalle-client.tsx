@@ -7,7 +7,7 @@ import { useVolver } from "@/components/volver";
 import { NombresResponsables, SelectorResponsables } from "@/components/ventas/selector-responsables";
 import type { Responsables } from "@/lib/responsables-multiples";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -260,7 +260,13 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
     return true;
   }
 
-  async function cambiarInteres(cambios: { ambientes?: number[]; edificioIds?: string[]; origen?: string | null }) {
+  async function cambiarInteres(cambios: {
+    ambientes?: number[];
+    edificioIds?: string[];
+    origen?: string | null;
+    /** v16 — El tipo, con el desplegable. */
+    tipo?: "venta" | "alquiler" | "inmobiliaria";
+  }) {
     if (!datos?.contacto) return;
     setError(null);
     const res = await fetch(`/api/contacts/${datos.contacto.id}/oportunidad`, {
@@ -515,7 +521,23 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
                   </Fila>
                   {voc.inmobiliario && (
                     <Fila icono={Tag} titulo="Tipo">
-                      {op.tipo ? etiqueta(TIPOS_OPORTUNIDAD, op.tipo) : <SinDato />}
+                      {/* v16 — El tipo se cambia con un desplegable. */}
+                      <Select
+                        aria-label="Tipo de oportunidad"
+                        value={op.tipo ?? ""}
+                        onValueChange={(v) => {
+                          if (v === "venta" || v === "alquiler" || v === "inmobiliaria") void cambiarInteres({ tipo: v });
+                        }}
+                        placeholder="Sin tipo"
+                        className="h-8 min-w-[140px] max-w-[200px] text-[13px]"
+                      >
+                        {!op.tipo && <option value="">Sin tipo</option>}
+                        {TIPOS_OPORTUNIDAD.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </Select>
                     </Fila>
                   )}
                   {/* 0050 — Responsable de la oportunidad (define quién la ve). */}
@@ -1157,7 +1179,7 @@ function Timeline({
         ) : (
           <ol className="space-y-1">
             {items.map((it) => (
-              <HistorialFila key={it.id} item={it} origenes={origenes} />
+              <HistorialFila key={it.id} item={it} origenes={origenes} onCambio={onCambio} />
             ))}
             {anterior && (
               <li className="mt-2 flex gap-3 rounded-2xl bg-subtle p-3">
@@ -1316,11 +1338,41 @@ function ProximoFila({
   );
 }
 
-function HistorialFila({ item: it, origenes }: { item: ItemTimeline; origenes: IconoDeOrigen }) {
+function HistorialFila({
+  item: it,
+  origenes,
+  onCambio,
+}: {
+  item: ItemTimeline;
+  origenes: IconoDeOrigen;
+  onCambio: () => Promise<void>;
+}) {
   const Icono = ICONOS[it.icono];
   const deOrigen = it.icono === "formulario" && it.origen ? origenes.get(it.origen) : undefined;
+  // v16 — Las tareas del historial se abren con un clic, para cambiar el estado o editarlas.
+  const [abierta, setAbierta] = useState(false);
+  const tareaId = it.tareaId;
   return (
-    <li className="flex gap-3 border-b border-border py-3 last:border-0">
+    <li
+      className={cn(
+        "flex gap-3 border-b border-border py-3 last:border-0",
+        tareaId && "-mx-2 cursor-pointer rounded-lg px-2 hover:bg-subtle"
+      )}
+      {...(tareaId
+        ? {
+            role: "button",
+            tabIndex: 0,
+            title: "Abrir la tarea",
+            onClick: () => setAbierta(true),
+            onKeyDown: (e: KeyboardEvent<HTMLLIElement>) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setAbierta(true);
+              }
+            },
+          }
+        : {})}
+    >
       <span
         className={cn(
           "grid size-9 shrink-0 place-items-center rounded-full",
@@ -1348,6 +1400,12 @@ function HistorialFila({ item: it, origenes }: { item: ItemTimeline; origenes: I
         )}
         {it.quien && <p className="mt-0.5 text-[12px] text-text-3">{it.quien}</p>}
       </div>
+      {abierta && tareaId && (
+        // La ventana se monta en un portal: el clic adentro no vuelve a abrirla.
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <VentanaTarea tareaId={tareaId} onCerrar={() => setAbierta(false)} onCambio={onCambio} />
+        </span>
+      )}
     </li>
   );
 }

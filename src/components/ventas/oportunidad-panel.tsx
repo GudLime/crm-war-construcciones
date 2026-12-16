@@ -3,6 +3,8 @@
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
 import { BotonesNuevaTarea } from "@/components/ventas/nueva-tarea";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { plata, useMoneda } from "@/components/ventas/ui";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -73,6 +75,8 @@ export function OportunidadPanel({
   const [avisoTarea, setAvisoTarea] = useState<string | null>(null);
   const [tipoNueva, setTipoNueva] = useState("venta");
   const voc = useVocabulario();
+  // v16 — Para el Valor de las oportunidades cerradas.
+  const moneda = useMoneda();
   const singular = enFrase(voc.singular);
 
   const cargar = useCallback(async () => {
@@ -248,6 +252,45 @@ export function OportunidadPanel({
             </div>
 
             {!abierta ? (
+              <>
+              {/* v16 — Las cerradas, como información: la más nueva abajo, pegada a «Crear». */}
+              {datos.cerradas.length > 0 && (
+                <ul className="mb-2 space-y-1.5">
+                  {datos.cerradas.map((c) => (
+                    <li key={c.id}>
+                      <Link
+                        href={`/oportunidades/${c.id}`}
+                        className="block rounded-md border bg-card px-3 py-2 text-[12px] hover:bg-row-hover"
+                        title={`Abrir la ${singular}`}
+                      >
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span
+                            className={cn(
+                              "font-semibold",
+                              c.estado === "compro" || c.estado === "reservo" ? "text-success-text" : "text-text-2"
+                            )}
+                          >
+                            {nombreEstado(voc, c.estado)}
+                          </span>
+                          {c.cerradaAt && (
+                            <span className="font-mono text-[10.5px] text-text-3">
+                              {new Date(c.cerradaAt).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" })}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-text-2">
+                          {[
+                            c.edificios.join(", ") || "Sin edificio",
+                            c.ambientes.length ? `${c.ambientes.join(", ")} amb.` : "Sin tipología",
+                            c.unidades.length ? c.unidades.join(", ") : "Sin unidad",
+                            c.valorCents != null ? plata(c.valorCents, c.moneda, moneda) : "Sin valor",
+                          ].join(" · ")}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="rounded-md border bg-subtle p-3">
                 <p className="text-[12px] text-text-2">No tiene una {singular} abierta.</p>
                 {voc.inmobiliario && (
@@ -278,6 +321,7 @@ export function OportunidadPanel({
                   Crear {singular}
                 </Button>
               </div>
+              </>
             ) : (
               <>
                 <ol>
