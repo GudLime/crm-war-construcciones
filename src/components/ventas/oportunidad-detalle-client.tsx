@@ -41,6 +41,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuTitulo } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { aLocal, plata, useMoneda } from "@/components/ventas/ui";
 import { fechaCorta } from "@/lib/reservas";
@@ -650,7 +651,7 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
 
           {/* Tarjetas */}
           <aside className="space-y-4">
-            <TarjetaContacto contacto={contacto} />
+            <TarjetaContacto contacto={contacto} onCambio={cargar} />
           </aside>
         </div>
       </div>
@@ -1629,9 +1630,59 @@ function UltimosMensajes({
 /* ------------------------------------------------------------------ */
 
 /** El contacto, plegado: avatar, nombre, tipo y desde cuándo. Abierto suma teléfono, correo y anuncio. */
-function TarjetaContacto({ contacto }: { contacto: OportunidadDetalleDto["contacto"] }) {
+function TarjetaContacto({
+  contacto,
+  onCambio,
+}: {
+  contacto: OportunidadDetalleDto["contacto"];
+  onCambio: () => Promise<void>;
+}) {
   const [abierto, setAbierto] = useState(false);
   const voc = useVocabulario();
+  // v16 — El lápiz: nombre, apellido y tipo de contacto, ahí mismo.
+  const [editando, setEditando] = useState(false);
+  const [nombre, setNombre] = useState("");
+  const [apellido, setApellido] = useState("");
+  const [tipos, setTipos] = useState<string[]>([]);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const avisar = useAvisoGuardado();
+  function editar() {
+    if (!contacto) return;
+    setNombre(contacto.primerNombre);
+    setApellido(contacto.apellido ?? "");
+    setTipos([...contacto.tiposContacto]);
+    setError(null);
+    setEditando(true);
+    setAbierto(true);
+  }
+  async function guardar() {
+    if (!contacto) return;
+    if (!nombre.trim()) {
+      setError("El nombre es obligatorio");
+      return;
+    }
+    setGuardando(true);
+    setError(null);
+    const res = await fetch(`/api/contacts/${contacto.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        nombre: nombre.trim(),
+        apellido: apellido.trim() || null,
+        // El tipo solo si cambió (cada cambio queda en el historial).
+        ...([...tipos].sort().join() !== [...contacto.tiposContacto].sort().join() ? { tiposContacto: tipos } : {}),
+      }),
+    }).catch(() => null);
+    setGuardando(false);
+    if (!res?.ok) {
+      setError(await mensajeError(res));
+      return;
+    }
+    setEditando(false);
+    avisar("Contacto actualizado");
+    await onCambio();
+  }
   if (!contacto) {
     return (
       <section className={cn(TARJETA, "p-5")}>
@@ -1642,12 +1693,12 @@ function TarjetaContacto({ contacto }: { contacto: OportunidadDetalleDto["contac
   }
   return (
     <section className={cn(TARJETA, "p-2")}>
-      <h2 className="text-[15px] font-semibold">
+      <h2 className="flex items-center gap-1 text-[15px] font-semibold">
         <button
           type="button"
           aria-expanded={abierto}
           onClick={() => setAbierto((v) => !v)}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13.5px] hover:bg-accent"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13.5px] hover:bg-accent"
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-subtle text-text-2">
             <UserRound className="size-4" />
@@ -1662,9 +1713,69 @@ function TarjetaContacto({ contacto }: { contacto: OportunidadDetalleDto["contac
           </span>
           <ChevronDown className={cn("size-4 shrink-0 text-text-3 transition-transform", abierto && "rotate-180")} />
         </button>
+        {!editando && (
+          <button
+            type="button"
+            onClick={editar}
+            aria-label="Editar contacto"
+            title="Editar contacto"
+            className="grid size-8 shrink-0 place-items-center rounded-full text-text-3 hover:bg-accent hover:text-foreground"
+          >
+            <Pencil className="size-3.5" />
+          </button>
+        )}
       </h2>
-      {abierto && (
+      {abierto && editando && (
         <div className="mt-1 space-y-3 border-t border-border px-3 pb-3 pt-2 text-[13.5px]">
+          <label className="block">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-text-3">Nombre</span>
+            <Input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} className="mt-1 h-8" autoFocus />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-text-3">Apellido</span>
+            <Input value={apellido} onChange={(e) => setApellido(e.target.value)} maxLength={80} className="mt-1 h-8" />
+          </label>
+          {voc.inmobiliario && (
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-text-3">Tipo de contacto</span>
+              <Select
+                multiple
+                values={tipos}
+                onValuesChange={setTipos}
+                placeholder="Sin clasificar"
+                aria-label="Tipo de contacto"
+                className="mt-1 h-8 w-full text-[13px]"
+              >
+                {TIPOS_CONTACTO.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {error && <p className="text-[12px] text-danger-text">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setEditando(false)}>
+              Cancelar
+            </Button>
+            <Button size="sm" disabled={guardando} onClick={() => void guardar()}>
+              {guardando ? "Guardando…" : "Guardar"}
+            </Button>
+          </div>
+        </div>
+      )}
+      {abierto && !editando && (
+        <div className="mt-1 space-y-3 border-t border-border px-3 pb-3 pt-2 text-[13.5px]">
+          {/* v16 — Nombre y Apellido por separado. */}
+          <div className="grid grid-cols-2 gap-3">
+            <Campo icono={UserRound} titulo="Nombre">
+              {contacto.primerNombre || "—"}
+            </Campo>
+            <Campo icono={UserRound} titulo="Apellido">
+              {contacto.apellido ?? "—"}
+            </Campo>
+          </div>
           <Campo icono={Phone} titulo="Teléfono">
             {contacto.telefono ? formatearTelefono(contacto.telefono) : "—"}
           </Campo>
