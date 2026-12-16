@@ -68,6 +68,8 @@ const patchSchema = z.object({
   tipologiasUnidad: z.array(z.string().trim().min(1).max(30)).max(30).optional(),
   /** v7 — El origen se puede cambiar a mano (uno de Configuración → Orígenes). */
   origen: z.string().trim().min(1).max(80).nullable().optional(),
+  /** v16 — El tipo, desde la página de la oportunidad. */
+  tipo: z.enum(["venta", "alquiler", "inmobiliaria"]).optional(),
 });
 
 /** Lo que una persona cambia desde el chat: etapa, cierre e interés. */

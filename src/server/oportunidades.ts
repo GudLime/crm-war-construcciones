@@ -36,7 +36,7 @@ import {
 } from "@/server/oportunidad-historial";
 import { seReabre, textoSinRespuesta } from "@/lib/ventas-ajustes";
 import { publish } from "@/server/events/bus";
-import { ajustarInteres } from "@/server/motor/interes";
+import { ajustarInteres, unidadesDeOportunidades } from "@/server/motor/interes";
 import { asignarLeadDeMeta, asignarPorReglas } from "@/server/asignacion";
 import { VentasError } from "@/server/ventas";
 import { vocabulario } from "@/server/vocabulario";
@@ -73,12 +73,26 @@ export type OportunidadDelChat = {
   sinRespuesta: string | null;
 };
 
+/** v16 — Una oportunidad cerrada, como tarjeta de información en el panel del chat. */
+export type OportunidadCerradaDto = {
+  id: string;
+  estado: EstadoOportunidad;
+  edificios: string[];
+  ambientes: number[];
+  unidades: string[];
+  valorCents: number | null;
+  moneda: string | null;
+  cerradaAt: string | null;
+};
+
 export type EstadoComercialDto = {
   /** v4 — Lo que la persona es (selección múltiple). */
   tiposContacto: TipoContacto[];
   abierta: OportunidadDelChat | null;
   /** Cuántas oportunidades cerradas tuvo antes este contacto. */
   anteriores: number;
+  /** v16 — Las cerradas, de la más vieja a la más nueva (la última, pegada a «Crear»). */
+  cerradas: OportunidadCerradaDto[];
   /** El catálogo para elegir edificios de interés en el panel. */
   edificios: { id: string; nombre: string }[];
 };
@@ -204,7 +218,7 @@ export async function estadoComercialDelContacto(
   const contacto = await contactoDe(organizationId, contactId);
   if (!contacto) return null;
   const db = getDb();
-  const [abierta, [cerradas], edificios] = await Promise.all([
+  const [abierta, [cerradas], edificios, filasCerradas] = await Promise.all([
     oportunidadAbierta(organizationId, contactId),
     db
       .select({ n: count() })
@@ -222,14 +236,50 @@ export async function estadoComercialDelContacto(
       .from(schema.edificio)
       .where(scoped(schema.edificio.organizationId, organizationId))
       .orderBy(asc(schema.edificio.nombre)),
+    // v16 — Las cerradas (las últimas 10), para la tarjeta del panel.
+    db
+      .select()
+      .from(schema.oportunidad)
+      .where(
+        scoped(
+          schema.oportunidad.organizationId,
+          organizationId,
+          eq(schema.oportunidad.contactId, contactId),
+          notInArray(schema.oportunidad.estado, ABIERTOS)
+        )
+      )
+      .orderBy(desc(schema.oportunidad.cerradaAt), desc(schema.oportunidad.updatedAt))
+      .limit(10),
   ]);
   const delChat = abierta ? await aDelChat(organizationId, abierta) : null;
+  const unidades = await unidadesDeOportunidades(
+    organizationId,
+    filasCerradas.map((o) => o.id)
+  ).catch(() => new Map<string, { id: string; titulo: string }[]>());
+  const listaCerradas: OportunidadCerradaDto[] = await Promise.all(
+    filasCerradas.map(async (o) => {
+      const interes = await interesDe(organizationId, o.id);
+      return {
+        id: o.id,
+        estado: o.estado,
+        edificios: interes.edificios.map((e) => e.nombre),
+        ambientes: interes.ambientes,
+        unidades: [...(unidades.get(o.id)?.map((u) => u.titulo) ?? []), ...interes.tipologiasUnidad].filter(
+          (x, i, a) => a.indexOf(x) === i
+        ),
+        valorCents: o.valorCents ?? null,
+        moneda: o.moneda ?? null,
+        cerradaAt: (o.cerradaAt ?? o.updatedAt).toISOString(),
+      };
+    })
+  );
   // v5 — Para elegir, solo los que están en venta (y los que ya tenía).
   const tenia = new Set(delChat?.edificios.map((e) => e.id) ?? []);
   return {
     tiposContacto: tiposValidos(contacto.tiposContacto),
     abierta: delChat,
     anteriores: Number(cerradas?.n ?? 0),
+    cerradas: listaCerradas.reverse(),
     edificios: edificios.filter((e) => e.enVenta || tenia.has(e.id)).map(({ id, nombre }) => ({ id, nombre })),
   };
 }
@@ -814,6 +864,8 @@ export async function actualizarOportunidadDelChat(input: {
   tipologiasUnidad?: readonly string[];
   /** v7 — El origen, editable a mano. */
   origen?: string | null;
+  /** v16 — El tipo (Venta, Alquiler, Inmobiliaria), editable a mano. */
+  tipo?: "venta" | "alquiler" | "inmobiliaria";
   /** War — quién lo cambió, para el historial. */
   userId?: string | null;
 }): Promise<OportunidadDelChat> {
@@ -838,6 +890,7 @@ export async function actualizarOportunidadDelChat(input: {
       .set({
         updatedAt: new Date(),
         ...(input.origen !== undefined ? { origen: input.origen } : {}),
+        ...(input.tipo ? { tipo: input.tipo } : {}),
         ...(!input.estado && input.motivoCierre !== undefined
           ? { motivoCierre: input.motivoCierre }
           : {}),

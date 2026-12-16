@@ -400,6 +400,10 @@ export async function registrarSaliente(input: {
       canal: "whatsapp",
       fuente: input.origen === "ai" ? "ia" : "persona",
     });
+    // v16 — Lo que le mandamos también se lee: si le pasamos el precio, la
+    // oportunidad sube a «Conoce información» aunque el cliente no conteste.
+    const { programarLector } = await import("@/server/lector");
+    programarLector(input.organizationId, input.conversationId);
   } catch (err) {
     console.error("[historial] saliente sin registrar:", err instanceof Error ? err.message : err);
   }

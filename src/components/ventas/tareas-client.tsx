@@ -61,6 +61,8 @@ type Formulario = {
   contactId: string;
   oportunidadId: string;
   responsableId: string;
+  /** v16 — El edificio de una visita (la cita lo guarda). */
+  edificioId: string;
 };
 
 const vacio: Formulario = {
@@ -72,6 +74,7 @@ const vacio: Formulario = {
   contactId: "",
   oportunidadId: "",
   responsableId: "",
+  edificioId: "",
 };
 
 type FiltroEstado = "realizar" | "no_responde" | "programado" | "todas" | "listo";
@@ -85,7 +88,7 @@ const FILTROS: { value: FiltroEstado; label: string }[] = [
 ];
 
 const SIN = "sin";
-/** 0054 — Los tipos que ahora son citas de la Agenda. */
+/** 0054 — Visita y Reunión: con fecha (y la Agenda) quedan como cita del calendario. */
 const ES_CITA = new Set<string>(["visita", "reunion"]);
 
 /**
@@ -217,6 +220,7 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
   const [filas, setFilas] = useState<Tarea[]>([]);
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [oportunidades, setOportunidades] = useState<OportunidadDto[]>([]);
+  const [edificios, setEdificios] = useState<{ id: string; nombre: string; enVenta?: boolean }[]>([]);
   const [equipo, setEquipo] = useState<Miembro[]>([]);
   const [filtro, setFiltro] = useState<FiltroEstado>("realizar");
   const [responsables, setResponsables] = useState<string[]>([]);
@@ -298,11 +302,13 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
 
   useEffect(() => {
     void (async () => {
-      const [c, o, e] = await Promise.all([
+      const [c, o, e, ed] = await Promise.all([
         fetch("/api/contacts").catch(() => null),
         fetch("/api/oportunidades").catch(() => null),
         fetch("/api/equipo").catch(() => null),
+        fetch("/api/edificios").catch(() => null),
       ]);
+      if (ed?.ok) setEdificios(((await ed.json()) as { edificios: { id: string; nombre: string; enVenta?: boolean }[] }).edificios ?? []);
       if (c?.ok) setContactos(((await c.json()) as { contacts: Contacto[] }).contacts);
       if (o?.ok) setOportunidades(((await o.json()) as { oportunidades: OportunidadDto[] }).oportunidades);
       if (e?.ok) {
@@ -325,7 +331,12 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
     setSoloLectura(false);
     // v9 — Sin fecha del calendario, dentro de 5 minutos.
     const cinco = enCincoMinutos();
-    setForm({ ...vacio, fecha: fecha ?? `${cinco.fecha}T${cinco.hora}` });
+    // v16 — Desde un hueco del calendario, lo natural es agendar una visita.
+    setForm({
+      ...vacio,
+      tipo: fecha && calendario?.agenda ? "visita" : vacio.tipo,
+      fecha: fecha ?? `${cinco.fecha}T${cinco.hora}`,
+    });
     setError(null);
     setAbierto(true);
   }
@@ -353,13 +364,22 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
         contactId: form.contactId || oportunidad?.contactId || null,
         oportunidadId: form.oportunidadId || null,
         ...(admin && equipo.length ? { responsableId: form.responsableId || null } : {}),
+        // v16 — La visita guarda su edificio (la cita también).
+        ...(form.tipo === "visita" ? { edificioId: form.edificioId || null } : {}),
       }),
     }).catch(() => null);
     if (!res?.ok) {
       setError(res ? await mensajeDe(res) : "No se pudo guardar");
       return;
     }
-    avisar(editando ? "Cambios aplicados" : "Tarea creada");
+    const creada = editando ? null : ((await res.json().catch(() => null)) as { citaId?: string | null } | null);
+    avisar(
+      editando
+        ? "Cambios aplicados"
+        : creada?.citaId
+          ? `${form.tipo === "reunion" ? "Reunión" : "Visita"} agendada en el calendario`
+          : "Tarea creada"
+    );
     setAbierto(false);
     setEditando(null);
     void cargar();
@@ -688,23 +708,35 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
             </Campo>
             <Campo label="Tipo">
               <Select value={form.tipo} onValueChange={(tipo) => setForm({ ...form, tipo })}>
-                {/* 0054 — Visita y Reunión son citas (Agenda): ya no se crean como tarea. */}
-                {TIPOS_TAREA.filter((o) => !ES_CITA.has(o.value) || o.value === form.tipo).map((o) => (
+                {/* v16 — Visita y Reunión se agendan desde acá (con fecha, quedan como cita). */}
+                {TIPOS_TAREA.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
                   </option>
                 ))}
               </Select>
-              {!ES_CITA.has(form.tipo) && (
-                <span className="text-[11px] text-text-3">
-                  Las visitas y reuniones se agendan en{" "}
-                  <Link href="/bookings" className="underline">
-                    Citas
-                  </Link>
-                  .
-                </span>
+              {ES_CITA.has(form.tipo) && calendario?.agenda && (
+                <span className="text-[11px] text-text-3">Con fecha, queda agendada en el calendario.</span>
               )}
             </Campo>
+            {form.tipo === "visita" && (
+              <Campo label="Edificio">
+                <Select
+                  value={form.edificioId}
+                  onValueChange={(edificioId) => setForm({ ...form, edificioId })}
+                  placeholder="Elegí el edificio"
+                >
+                  <option value="">Sin edificio</option>
+                  {edificios
+                    .filter((ed) => ed.enVenta !== false || ed.id === form.edificioId)
+                    .map((ed) => (
+                      <option key={ed.id} value={ed.id}>
+                        {ed.nombre}
+                      </option>
+                    ))}
+                </Select>
+              </Campo>
+            )}
             <Campo label="Estado">
               <Select value={form.estado} onValueChange={(estado) => setForm({ ...form, estado })}>
                 {estadosDeTipo(form.tipo).map((o) => (
@@ -803,7 +835,9 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
             embebido={{
               conCitas: calendario.agenda,
               tareas: visibles
-                .filter((t) => t.fecha && (!calendario.agenda || (t.tipo !== "visita" && t.tipo !== "reunion")))
+                // v16 — Todas las que tienen fecha: una visita que no pasó a cita (por ejemplo, el
+                // horario estaba ocupado) también se ve.
+                .filter((t) => t.fecha)
                 .map((t) => ({
                   id: t.id,
                   titulo: t.titulo,
