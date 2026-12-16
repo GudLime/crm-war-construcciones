@@ -93,6 +93,8 @@ export type ItemTimeline = {
   tono?: "ok" | "malo" | "neutro";
   /** Formularios: el origen (Configuración → Orígenes), para su ícono o logo. */
   origen?: string | null;
+  /** v16 — Las tareas: su id, para abrir la ventana al hacer clic. */
+  tareaId?: string;
 };
 
 /** Un próximo paso: una tarea por hacer o una reunión que todavía no pasó. */
@@ -340,6 +342,7 @@ export function armarTimeline(input: {
   for (const t of input.tareas) {
     items.push({
       id: `ta-c-${t.id}`,
+      tareaId: t.id,
       icono: "tarea",
       at: t.createdAt,
       titulo: `Tarea: ${t.titulo}`,
@@ -349,6 +352,7 @@ export function armarTimeline(input: {
     if (t.estado === "listo" || t.estado === "no_responde") {
       items.push({
         id: `ta-h-${t.id}`,
+        tareaId: t.id,
         icono: "tarea",
         at: t.updatedAt,
         tono: t.estado === "listo" ? "ok" : "malo",

@@ -153,7 +153,9 @@ export async function leerConversacion(organizationId: string, conversationId: s
   const recientes = nuevos.slice(-MENSAJES);
   const hasta = nuevos.at(-1)?.createdAt ?? null;
   const entrantes = recientes.filter((m) => m.direction === "in" && m.text?.trim());
-  if (!entrantes.length) return soltar(conversationId, hasta);
+  // v16 — Lo nuestro también: si le pasamos el precio, sube la etapa.
+  const salientes = recientes.filter((m) => m.direction === "out" && m.text?.trim());
+  if (!entrantes.length && !salientes.length) return soltar(conversationId, hasta);
 
   const voc = await vocabulario();
   const edificiosCatalogo = await db
@@ -167,7 +169,7 @@ export async function leerConversacion(organizationId: string, conversationId: s
 
   // 1) Reglas, sin créditos: el primer mensaje de un portal.
   // Solo si lo leído es el chat entero (una conversación nueva, no un historial largo).
-  if (!conv.leidoHasta && nuevos.length < 60 && voc.inmobiliario) {
+  if (!conv.leidoHasta && nuevos.length < 60 && voc.inmobiliario && entrantes.length) {
     const primero = entrantes[0]!.text!;
     const portal = portalDelMensaje(primero);
     if (portal) {
@@ -201,10 +203,14 @@ export async function leerConversacion(organizationId: string, conversationId: s
 
   // 2) ¿Queda algo por saber? Si no, no se gasta una llamada.
   const op = estado.abierta;
-  const faltaClase = !op && estado.tiposContacto.length === 0;
-  const faltaInteres = voc.inmobiliario && Boolean(op) && !op!.edificios.length && !op!.ambientes.length;
+  // Lo que se clasifica (clase, interés) sale de lo que dice el cliente; con
+  // solo mensajes nuestros, se mira únicamente si le pasamos información.
+  const hablaElCliente = entrantes.length > 0;
+  const faltaClase = hablaElCliente && !op && estado.tiposContacto.length === 0;
+  const faltaInteres = hablaElCliente && voc.inmobiliario && Boolean(op) && !op!.edificios.length && !op!.ambientes.length;
   const puedeSubir = voc.inmobiliario && Boolean(op) && etapaQueSube(op!.estado, "conoce_informacion") !== null;
-  const aporta = entrantes.some((m) => !esTrivial(m.text));
+  const aporta =
+    entrantes.some((m) => !esTrivial(m.text)) || (puedeSubir && salientes.some((m) => !esTrivial(m.text)));
   if (!aporta || (!faltaClase && !faltaInteres && !puedeSubir)) return soltar(conversationId, hasta);
 
   // 3) IA: lo nuevo + un resumen de lo que ya se sabe.
@@ -238,7 +244,9 @@ export async function leerConversacion(organizationId: string, conversationId: s
   }
   if (puedeSubir || faltaClase) {
     pide.push(
-      'etapa (o null): "en_charlas" si el cliente conversa (responde, pregunta, cuenta lo que busca); "conoce_informacion" si NOSOTROS ya le pasamos información concreta (precios, planos, disponibilidad, financiación). Solo lo que muestran estos mensajes.'
+      'etapa (o null): "en_charlas" si el cliente conversa (responde, pregunta, cuenta lo que busca); "conoce_informacion" si NOSOTROS ya le pasamos información concreta (precios, planos, disponibilidad, financiación). Solo lo que muestran estos mensajes.',
+      // v16 — El precio no siempre va con USD adelante.
+      'Un PRECIO en un mensaje de "Nosotros" es "conoce_informacion", aunque no diga USD ni $: "85.000", "85 mil", "120k", "u$s 95.000", "$120.000.000", "1,2 millones", "desde 78.500", "el 2 amb sale 90". Los números que escribe el Cliente NO cuentan. No son precios: teléfonos, direcciones y alturas, años, fechas, horarios, metros (m²), pisos ni números de unidad.'
     );
   }
 
@@ -288,7 +296,9 @@ export async function leerConversacion(organizationId: string, conversationId: s
   let subio: string | null = null;
   if (voc.inmobiliario) {
     const ahora = (await estadoComercialDelContacto(organizationId, conv.contactId))?.abierta;
-    let destino = ahora ? etapaQueSube(ahora.estado, r.data.etapa) : null;
+    // v16 — Con solo mensajes nuestros, únicamente «Conoce información» (le pasamos el precio, planos…).
+    const etapaLeida = hablaElCliente || r.data.etapa === "conoce_informacion" ? r.data.etapa : null;
+    let destino = ahora ? etapaQueSube(ahora.estado, etapaLeida) : null;
     // v12 — Sale de Recibido recién cuando le escribimos (un operador o el
     // agente): que el cliente escriba solo no alcanza para «En charlas».
     if (destino && !(await leEscribimos(organizationId, conv.contactId))) destino = null;
