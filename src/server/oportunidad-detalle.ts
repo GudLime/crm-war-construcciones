@@ -97,10 +97,11 @@ function iso(d: Date | null | undefined): string | null {
   return d ? d.toISOString() : null;
 }
 
-function aTareaCorta(t: typeof schema.tareaVenta.$inferSelect): TareaCorta {
+function aTareaCorta(t: typeof schema.tareaVenta.$inferSelect, contacto: string | null = null): TareaCorta {
   return {
     id: t.id,
-    titulo: t.titulo,
+    // v17 — `{contacto}` se completa con el nombre de hoy.
+    titulo: conNombreDeContacto(t.titulo, contacto),
     tipo: t.tipo,
     estado: t.estado,
     fecha: iso(t.fecha),
@@ -294,7 +295,7 @@ export async function obtenerDetalleOportunidad(
         )
       )
       .orderBy(asc(schema.tareaVenta.fecha), asc(schema.tareaVenta.createdAt))
-  ).map(aTareaCorta);
+  ).map((t) => aTareaCorta(t, contacto?.nombre ?? null));
 
   const formularios = (
     await db
