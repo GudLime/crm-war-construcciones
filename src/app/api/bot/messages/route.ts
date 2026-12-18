@@ -96,15 +96,17 @@ export async function POST(req: Request) {
         .innerJoin(schema.conversation, eq(schema.conversation.contactId, schema.contact.id))
         .where(eq(schema.conversation.id, body.data.conversationId))
         .limit(1);
-      // Sale la plantilla tal cual: lo que el agente escribió alrededor del código se descarta.
-      if (conPlantilla.texto) console.info("[plantillas] texto del agente descartado junto a la plantilla", conPlantilla.atajo);
-      textoBase = textoConPlantilla(rellenarVariables(plantilla.texto, c?.name));
+      // Lo de antes del código va delante de la plantilla; lo de después, al final.
+      textoBase = textoConPlantilla(conPlantilla.antes, rellenarVariables(plantilla.texto, c?.name));
     } else {
       // Un código que no existe (o no es para el agente) no sale al cliente.
       textoBase = conPlantilla.texto;
     }
   }
   const adjuntosPlantilla = plantilla?.adjuntos ?? [];
+  // 18/12 — Lo que el agente escribió después del código (su pregunta) sale
+  // como último mensaje, cuando ya salieron las fotos y videos de la plantilla.
+  const cierrePlantilla = plantilla ? extraerMarcasFotos(conPlantilla.despues).texto : "";
 
   const marcas = extraerMarcasFotos(textoBase);
   const pedidos: MediosDeRegistro[] = [];
@@ -127,6 +129,7 @@ export async function POST(req: Request) {
         texto,
         pedidos.length ? notaDeMedios(pedidos) : "",
         adjuntosPlantilla.length ? `[Plantilla «${plantilla!.atajo}»: ${adjuntosPlantilla.length} foto(s)/video(s)]` : "",
+        cierrePlantilla,
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -150,10 +153,23 @@ export async function POST(req: Request) {
         registros: conMedios,
       }).catch((err) => console.error("[motor] fotos del agente:", err));
     }
-    if (plantilla && adjuntosPlantilla.length) {
-      void enviarAdjuntosDePlantilla(organizationId, body.data.conversationId, plantilla).catch((err) =>
-        console.error("[plantillas] adjuntos del agente:", err)
-      );
+    if (plantilla && (adjuntosPlantilla.length || cierrePlantilla)) {
+      // En segundo plano y en orden: primero los adjuntos de la plantilla y,
+      // recién cuando salieron, la pregunta del agente.
+      const conversationId = body.data.conversationId;
+      const p = plantilla;
+      void (async () => {
+        if (adjuntosPlantilla.length) {
+          await enviarAdjuntosDePlantilla(organizationId, conversationId, p).catch((err) =>
+            console.error("[plantillas] adjuntos del agente:", err)
+          );
+        }
+        if (cierrePlantilla) {
+          await sendText({ conversationId, organizationId, text: cierrePlantilla, aiGenerated: true }).catch((err) =>
+            console.error("[plantillas] pregunta del agente después de la plantilla:", err)
+          );
+        }
+      })();
     }
     return Response.json({ messageId: result.messageId });
   } catch (err) {
