@@ -1,3 +1,4 @@
+import { conNombreDeContacto } from "@/lib/nombre-apellido";
 import { asc, count, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
@@ -273,6 +274,8 @@ export type OportunidadDto = {
   sinRespuesta: string | null;
   /** War — cumple el umbral de Ajustes → Ventas en modo «sugerir el cierre». */
   paraCerrar: boolean;
+  /** v17 — Con «Sin respuesta»: cuándo fue el último intento (ISO), para el «4 d» del Pipeline. */
+  ultimoIntentoAt: string | null;
   /** Inicio — cuándo se le escribió por primera vez (ISO), o null. */
   primerContactoAt: string | null;
   createdAt: string;
@@ -769,6 +772,7 @@ function aOportunidad(
     sinRespuesta: abierta && mostrarSinRespuesta ? textoSinRespuesta(fila) : null,
     paraCerrar:
       abierta && ajustes?.sinRespuestaModo === "sugerir" && cumpleSilencio(fila, ajustes, new Date()),
+    ultimoIntentoAt: fila.ultimoIntentoAt?.toISOString() ?? null,
     primerContactoAt: fila.primerContactoAt?.toISOString() ?? null,
     createdAt: fila.createdAt.toISOString(),
   };
@@ -1081,7 +1085,8 @@ function aTarea(
 ): TareaDto {
   return {
     id: fila.id,
-    titulo: fila.titulo,
+    // v17 — `{contacto}` se completa con el nombre de hoy.
+    titulo: conNombreDeContacto(fila.titulo, extra.contactoNombre),
     tipo: fila.tipo,
     estado: fila.estado,
     fecha: fila.fecha ? fila.fecha.toISOString() : null,

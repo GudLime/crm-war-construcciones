@@ -140,3 +140,25 @@ export function columnasPipeline<T extends { estado: EstadoOportunidad; valorCen
     return { estado, items, total: items.reduce((s, f) => s + (f.valorCents ?? 0), 0) };
   });
 }
+
+/**
+ * v17 — Una columna del Pipeline separa las activas de las que no responden
+ * (con la marca «Sin respuesta»): estas van plegadas al pie de la columna.
+ * Sin la marca (o con el cierre por silencio apagado, que la deja en null),
+ * todas son activas.
+ */
+export function separarSinRespuesta<T extends { sinRespuesta: string | null }>(
+  items: readonly T[]
+): { activas: T[]; sinRespuesta: T[] } {
+  const activas: T[] = [];
+  const sinRespuesta: T[] = [];
+  for (const i of items) (i.sinRespuesta ? sinRespuesta : activas).push(i);
+  return { activas, sinRespuesta };
+}
+
+/** v17 — «hoy», «1 d», «4 d»: hace cuánto fue el último intento. */
+export function diasCorto(iso: string | null, ahora: number = Date.now()): string {
+  if (!iso) return "";
+  const dias = Math.floor((ahora - new Date(iso).getTime()) / 86_400_000);
+  return dias <= 0 ? "hoy" : `${dias} d`;
+}
