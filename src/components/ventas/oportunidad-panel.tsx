@@ -2,7 +2,7 @@
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
 import { BotonesNuevaTarea } from "@/components/ventas/nueva-tarea";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { plata, useMoneda } from "@/components/ventas/ui";
 import { Check } from "lucide-react";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/ventas";
 import { useVocabulario } from "@/components/vocabulario";
 import { enFrase, nombreEstado } from "@/lib/vocabulario";
+import { colorDeEtapa } from "@/lib/colores-etapa";
 import type { EstadoComercialDto } from "@/server/oportunidades";
 import { Select } from "@/components/ui/select";
 import { ExtraOportunidadChat } from "@/components/extensiones/oportunidad-chat";
@@ -342,10 +343,19 @@ export function OportunidadPanel({
                           aria-label={`Mover a ${nombreEstado(voc, estado)}`}
                           className={cn(
                             "relative z-10 mt-0.5 flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full transition-colors",
-                            hecho && "bg-brand text-brand-fg",
-                            actual && "bg-brand ring-4 ring-brand-soft",
+                            hecho && "text-white",
+                            actual && "ring-4",
                             !hecho && !actual && "border border-border-strong bg-background hover:border-brand"
                           )}
+                          // v17 — El punto con el color de su etapa.
+                          style={
+                            hecho || actual
+                              ? ({
+                                  background: colorDeEtapa(estado).solido,
+                                  "--tw-ring-color": colorDeEtapa(estado).tinte,
+                                } as CSSProperties)
+                              : undefined
+                          }
                         >
                           {hecho && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                         </button>
@@ -464,7 +474,16 @@ export function OportunidadPanel({
         )}
         <SeccionPlegable
           titulo={voc.singular}
-          resumen={abierta ? nombreEstado(voc, abierta.estado) : `Sin ${singular} abierta`}
+          resumen={
+            abierta ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="size-2 rounded-full" style={{ background: colorDeEtapa(abierta.estado).solido }} />
+                {nombreEstado(voc, abierta.estado)}
+              </span>
+            ) : (
+              `Sin ${singular} abierta`
+            )
+          }
         >
           {!abierta && aviso && <p className="mb-2 text-[11px] text-text-3">{aviso}</p>}
           {etapa}

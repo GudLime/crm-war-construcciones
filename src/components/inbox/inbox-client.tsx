@@ -1,5 +1,6 @@
 "use client";
 
+import { guardarFiltrosBandeja, leerFiltrosBandeja, type FiltrosBandeja } from "@/components/inbox/filtros-bandeja";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -52,8 +53,6 @@ const isWideEnoughForPanel = () =>
 
 /** Lo que ve un admin al abrir la Bandeja: lo suyo y lo que nadie lleva. */
 const RESPONSABLE_POR_DEFECTO = "yo,sin";
-/** Inicio — Solo las derivaciones de la IA que nadie tomó. */
-const DERIVADAS = "derivadas";
 
 export function InboxClient({
   channels,
@@ -114,62 +113,51 @@ export function InboxClient({
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   /**
-   * De quién son los chats que se ven. Un admin arranca con lo suyo y lo sin
-   * asignar y puede cambiarlo; a un operador el servidor le da solo lo suyo.
+   * v17 — De quién son los chats que se ven (círculos), las derivadas y las
+   * etapas: quedan guardados en el navegador. Un admin arranca con lo suyo;
+   * a un operador el servidor le da solo lo suyo.
    */
-  const [responsable, setResponsable] = useState(RESPONSABLE_POR_DEFECTO);
-  const [equipo, setEquipo] = useState<{ admin: boolean; miembros: { userId: string; nombre: string }[] }>({
+  const [filtros, setFiltrosEstado] = useState<FiltrosBandeja>({ responsables: ["yo"], derivadas: false, etapasOcultas: [] });
+  const [equipo, setEquipo] = useState<{ admin: boolean; yo: string | null; miembros: { userId: string; nombre: string }[] }>({
     admin: false,
+    yo: null,
     miembros: [],
   });
+  useEffect(() => {
+    setFiltrosEstado((f) => leerFiltrosBandeja(f));
+  }, []);
+  const setFiltros = useCallback((f: FiltrosBandeja) => {
+    setFiltrosEstado(f);
+    guardarFiltrosBandeja(f);
+  }, []);
   useEffect(() => {
     void fetch("/api/equipo")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { equipo: { userId: string; nombre: string }[]; yo: string; admin?: boolean } | null) => {
-        if (d) setEquipo({ admin: d.admin === true, miembros: d.equipo.filter((m) => m.userId !== d.yo) });
+        if (d) setEquipo({ admin: d.admin === true, yo: d.yo, miembros: d.equipo });
       })
       .catch(() => undefined);
   }, []);
   // Inicio — `/inbox?derivadas=1` abre en las derivaciones de la IA sin tomar.
   const derivadasParam = useSearchParams().get("derivadas");
   useEffect(() => {
-    if (derivadasParam === "1") setResponsable(DERIVADAS);
+    if (derivadasParam === "1") setFiltrosEstado((f) => ({ ...f, derivadas: true }));
   }, [derivadasParam]);
-  // v8 — Por defecto, el admin abre sus propias oportunidades abiertas («Solo míos»).
-  const yaPuseElDefecto = useRef(false);
-  useEffect(() => {
-    if (!equipo.admin || yaPuseElDefecto.current) return;
-    yaPuseElDefecto.current = true;
-    if (derivadasParam !== "1") setResponsable((r) => (r === RESPONSABLE_POR_DEFECTO ? "yo" : r));
-  }, [equipo.admin, derivadasParam]);
-  const opcionesResponsable = useMemo(
-    () =>
-      equipo.admin
-        ? [
-            { value: RESPONSABLE_POR_DEFECTO, label: "Míos y sin asignar" },
-            { value: "yo", label: "Solo míos" },
-            { value: "todos", label: "De todo el equipo" },
-            ...equipo.miembros.map((m) => ({ value: m.userId, label: `De ${m.nombre}` })),
-            { value: DERIVADAS, label: "Derivadas sin tomar" },
-          ]
-        : [
-            { value: RESPONSABLE_POR_DEFECTO, label: "Mis chats" },
-            { value: DERIVADAS, label: "Derivadas sin tomar" },
-          ],
-    [equipo.admin, equipo.miembros]
-  );
+  const consultaResponsable = filtros.derivadas
+    ? "derivadas=1"
+    : `responsable=${encodeURIComponent(
+        equipo.admin ? (filtros.responsables.length ? filtros.responsables.join(",") : "todos") : RESPONSABLE_POR_DEFECTO
+      )}`;
 
   const refetchConversations = useCallback(async () => {
-    const consulta =
-      responsable === DERIVADAS ? "derivadas=1" : `responsable=${encodeURIComponent(responsable)}`;
-    const res = await fetch(`/api/conversations?${consulta}`).catch(() => null);
+    const res = await fetch(`/api/conversations?${consultaResponsable}`).catch(() => null);
     if (!res?.ok) return;
     const data = (await res.json()) as { conversations: ConversationDto[] };
     setConversations(data.conversations);
     lastFetchRef.current = new Date().toISOString();
     // 064 — El menú y Ctrl+K toman la lista de aquí en vez de pedir otra.
     publicarLista(data.conversations);
-  }, [responsable]);
+  }, [consultaResponsable]);
 
   // 064 — Los eventos en vivo recargan la lista juntos: una ráfaga de
   // mensajes es una petición, no una por evento, y nunca dos a la vez.
@@ -489,7 +477,7 @@ export function InboxClient({
           selectedId={selectedId}
           onSelect={select}
           onSeeded={() => void refetchConversations()}
-          responsable={{ valor: responsable, opciones: opcionesResponsable, onChange: setResponsable }}
+          filtros={{ valor: filtros, onChange: setFiltros, equipo: equipo.miembros, yo: equipo.yo }}
           admin={equipo.admin}
           onAsignado={() => void refetchConversations()}
         />

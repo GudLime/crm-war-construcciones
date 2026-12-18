@@ -1,3 +1,5 @@
+import { esDeMeta } from "@/lib/asignacion";
+import { nombreDelContactoEnSusOportunidades } from "@/server/nombre-contacto";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
 import { getDb, schema } from "@/lib/db";
@@ -164,12 +166,24 @@ async function contactoDelLead(
     if (lead.nombre && /^[+\d\s()-]*$/.test(existente.name)) {
       cambios.name = lead.nombre;
     }
+    // v17 — Meta Ads trae nombre y apellido concretos: mandan sobre el perfil
+    // de WhatsApp (y después WhatsApp no lo pisa). Lo que corrigió una persona
+    // a mano se respeta.
+    if (lead.nombre && esDeMeta(lead.origen) && existente.nameSource !== "manual") {
+      cambios.name = lead.nombre;
+      cambios.nameSource = "formulario";
+      cambios.nombre = null;
+      cambios.apellido = null;
+    }
     if (existente.archivedAt) cambios.archivedAt = null;
     if (Object.keys(cambios).length) {
       await db
         .update(schema.contact)
         .set({ ...cambios, updatedAt: new Date() })
         .where(eq(schema.contact.id, existente.id));
+      if (cambios.name && cambios.name !== existente.name) {
+        await nombreDelContactoEnSusOportunidades(organizationId, existente.id, cambios.name);
+      }
     }
     return { id: existente.id, nuevo: false };
   }
@@ -180,6 +194,9 @@ async function contactoDelLead(
       id: newId("contact"),
       organizationId,
       name: lead.nombre ?? `+${telefono}`,
+      // v17 — De Meta Ads, el formulario manda; de un portal, el perfil de
+      // WhatsApp lo corrige cuando escriba.
+      nameSource: lead.nombre && esDeMeta(lead.origen) ? "formulario" : "perfil",
       phone: telefono,
       waIdentity: telefono,
       email: lead.email?.toLowerCase() ?? null,
@@ -287,6 +304,15 @@ export async function recibirLead(
       .where(eq(schema.oportunidad.id, destino));
   } else {
     let nombre = lead.nombre ?? (telefono ? `+${telefono}` : "Lead sin nombre");
+    // v17 — Con contacto, la oportunidad lleva su nombre (y lo sigue).
+    if (contacto) {
+      const [c] = await db
+        .select({ name: schema.contact.name })
+        .from(schema.contact)
+        .where(eq(schema.contact.id, contacto.id))
+        .limit(1);
+      if (c?.name.trim()) nombre = c.name.trim();
+    }
     if (!telefono && lead.telefono?.trim()) {
       nombre = `${nombre} (revisar teléfono: ${lead.telefono.trim()})`.slice(0, 200);
     }

@@ -1,3 +1,4 @@
+import { nombreDelContactoEnSusOportunidades } from "@/server/nombre-contacto";
 import { nombreCompleto } from "@/lib/nombre-apellido";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -133,6 +134,10 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     )
     .returning();
   if (!updated[0]) return apiError(404, "not_found", "Contacto no encontrado");
+  // v17 — Sus oportunidades llevan su nombre.
+  if (typeof set.name === "string") {
+    await nombreDelContactoEnSusOportunidades(session.organizationId, id, set.name);
+  }
   // v4 — Lo que la persona es: va por su puerta.
   if (body.data.tiposContacto !== undefined) {
     await cambiarTiposContacto({

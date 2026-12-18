@@ -1,3 +1,4 @@
+import { conNombreDeContacto } from "@/lib/nombre-apellido";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, min, ne, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -146,7 +147,7 @@ export async function contadoresDeInicio(
 
   const visitas = [
     ...citas.map((v) => ({ at: v.at, contacto: v.contacto })),
-    ...tareasVisita.filter((v) => v.at).map((v) => ({ at: v.at!, contacto: v.contacto ?? v.titulo })),
+    ...tareasVisita.filter((v) => v.at).map((v) => ({ at: v.at!, contacto: v.contacto ?? conNombreDeContacto(v.titulo, null) })),
   ].sort((x, y) => x.at.getTime() - y.at.getTime());
   const proxima = visitas.find((v) => v.at.getTime() >= ahora.getTime()) ?? null;
   const masVieja = derivadas[0]?.masVieja ?? null;
@@ -337,7 +338,7 @@ export async function tuDia(organizationId: string, userId: string, ahora = new 
       id: x.id,
       at: x.fecha!.toISOString(),
       vencida: x.fecha!.getTime() < inicioHoy.getTime(),
-      titulo: x.titulo,
+      titulo: conNombreDeContacto(x.titulo, x.contacto),
       tipo: x.tipo,
       contacto: x.contacto,
       edificio: x.edificio,
@@ -479,7 +480,9 @@ export async function leadsCalientes(
     .limit(200);
   const lista = filas.map((f) => {
     const base = aOportunidadDeInicio(f);
-    const tarea = f.tarea ? { tipo: f.tarea.tipo, titulo: f.tarea.titulo, at: new Date(f.tarea.at).toISOString() } : null;
+    const tarea = f.tarea
+      ? { tipo: f.tarea.tipo, titulo: conNombreDeContacto(f.tarea.titulo, base.nombre), at: new Date(f.tarea.at).toISOString() }
+      : null;
     const cita = f.cita ? { tipo: "visita", titulo: "Visita", at: new Date(f.cita.at).toISOString() } : null;
     const proximo = [tarea, cita].filter((x): x is NonNullable<typeof x> => Boolean(x)).sort((x, y) => x.at.localeCompare(y.at))[0];
     return { ...base, proximoPaso: proximo ?? null };
@@ -776,7 +779,7 @@ export async function widgetDeTareas(organizationId: string, userId: string, aho
       dia: x.fecha ? diaDe(x.fecha) : null,
       conHora: Boolean(x.fecha),
       tipo: x.tipo,
-      titulo: x.titulo,
+      titulo: conNombreDeContacto(x.titulo, x.contacto),
       estado: x.estado,
       vencida: Boolean(x.fecha && x.fecha < inicioHoy && x.estado === "realizar"),
       ia: x.creadaPor === "ia",

@@ -81,6 +81,20 @@ export function MenuAsignarChat({
   useEffect(() => {
     if (puedeAsignar) void cargarResponsables().then(setDatos);
   }, [puedeAsignar]);
+  // v17 — Espejo de la oportunidad: arranca tildado a quien ya lo lleva.
+  useEffect(() => {
+    if (!puedeAsignar) return;
+    let vivo = true;
+    void fetch(`/api/contacts/${contactId}/asignar`)
+      .then((r) => (r.ok ? (r.json() as Promise<Responsables>) : null))
+      .then((r) => {
+        if (vivo && r) setElegidos({ principal: r.principal ?? null, secundarios: r.secundarios ?? [] });
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [contactId, puedeAsignar]);
 
   async function archivar() {
     if (!conversationId) return;

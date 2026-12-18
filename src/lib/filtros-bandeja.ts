@@ -23,3 +23,8 @@ export function etiquetaVence(ms: number): string {
   if (h === 0) return `Vence en ${m} min`;
   return m === 0 ? `Vence en ${h} h` : `Vence en ${h} h ${m} min`;
 }
+
+/** v17 — ¿Se ve este chat con las etapas elegidas? Sin oportunidad, siempre. */
+export function pasaEtapas(estado: string | null | undefined, ocultas: readonly string[]): boolean {
+  return !estado || !ocultas.includes(estado);
+}

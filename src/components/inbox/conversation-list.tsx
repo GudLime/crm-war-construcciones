@@ -23,6 +23,7 @@ import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/at
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
 import { Select } from "@/components/ui/select";
+import { BarraFiltrosBandeja, pasaEtapas, type FiltrosBandeja } from "@/components/inbox/filtros-bandeja";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
    así siguen al acento white-label y se recalculan en oscuro. */
@@ -94,7 +95,7 @@ export function ConversationList({
   selectedId,
   onSelect,
   onSeeded,
-  responsable,
+  filtros,
   admin = false,
   onAsignado,
 }: {
@@ -102,15 +103,12 @@ export function ConversationList({
   admin?: boolean;
   onAsignado?: () => void;
   conversations: ConversationDto[] | null;
-  /**
-   * Solo para un admin: de quién son los chats que se ven (lo suyo y lo sin
-   * asignar por defecto, todos o los de otra persona). Un operador ve solo lo
-   * suyo y no recibe esto.
-   */
-  responsable?: {
-    valor: string;
-    opciones: readonly { value: string; label: string }[];
-    onChange: (valor: string) => void;
+  /** v17 — Responsable (círculos), derivadas y etapas (pelotitas), guardados en el navegador. */
+  filtros?: {
+    valor: FiltrosBandeja;
+    onChange: (f: FiltrosBandeja) => void;
+    equipo: readonly { userId: string; nombre: string }[];
+    yo: string | null;
   };
   /** Canales encendidos en esta instancia (ADR-001). */
   channels: readonly Channel[];
@@ -247,6 +245,8 @@ export function ConversationList({
       (!soloAnuncios || c.anuncio !== null) &&
       (!soloEmpresa || Boolean(c.contact.deLaEmpresa)) &&
       (!soloNoLeidas || c.unreadCount > 0) &&
+      // v17 — Las etapas desmarcadas se ocultan (sin oportunidad, siempre se ve).
+      pasaEtapas(c.oportunidad?.estado, filtros?.valor.etapasOcultas ?? []) &&
       // v12 — Un chat archivado sale de la Bandeja; con el filtro, solo esos.
       // v16 — Al buscar, también aparecen los archivados (con su ícono).
       (Boolean(c.archivada) === soloArchivados || (query.trim() !== "" && !soloArchivados))
@@ -322,20 +322,7 @@ export function ConversationList({
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
           <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
-          {responsable && (
-            <Select
-              aria-label="De quién son los chats"
-              value={responsable.valor}
-              onValueChange={responsable.onChange}
-              className="h-7 w-auto max-w-[170px] text-[12px]"
-            >
-              {responsable.opciones.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </Select>
-          )}
+
           {multiChannel && (
             <div className="ml-auto flex items-center gap-1">
               {channels.map((ch) => {
@@ -370,6 +357,15 @@ export function ConversationList({
             </div>
           )}
         </div>
+        {filtros && (
+          <BarraFiltrosBandeja
+            filtros={filtros.valor}
+            onChange={filtros.onChange}
+            equipo={filtros.equipo}
+            yo={filtros.yo}
+            admin={admin}
+          />
+        )}
       </header>
 
       {/* 052 (enmienda) — «Todas | No leídas» y un solo botón «Filtrar»: la

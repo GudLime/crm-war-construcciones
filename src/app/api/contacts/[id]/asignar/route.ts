@@ -4,12 +4,44 @@ import { ASIGNAR_A_IA } from "@/lib/asignacion";
 import { MAX_AMBIENTES } from "@/lib/ventas";
 import { VentasError } from "@/server/ventas";
 import { abrirOportunidad, avisarConversaciones, oportunidadAbierta, sumarInteres } from "@/server/oportunidades";
-import { asignarChat } from "@/server/chat-asignado";
+import { asignarChat, responsablesDelChat } from "@/server/chat-asignado";
+import { eq } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { scoped } from "@/lib/db/tenant";
 import { cambiarResponsable, cambiarSecundarios } from "@/server/responsables";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
+
+/**
+ * v17 — A quién está asignado hoy (para el clic derecho de la Bandeja, espejo
+ * de la oportunidad): los responsables de la oportunidad abierta o, sin
+ * oportunidad, los del chat.
+ */
+export const GET = withAdmin(async (session, _req: Request, ctx: Params) => {
+  const { id } = await ctx.params;
+  const op = await oportunidadAbierta(session.organizationId, id);
+  if (op) {
+    const secundarios = await getDb()
+      .select({ userId: schema.oportunidadSecundario.userId })
+      .from(schema.oportunidadSecundario)
+      .where(
+        scoped(
+          schema.oportunidadSecundario.organizationId,
+          session.organizationId,
+          eq(schema.oportunidadSecundario.oportunidadId, op.id)
+        )
+      );
+    return Response.json({
+      principal: op.responsableIa ? ASIGNAR_A_IA : (op.responsableUserId ?? null),
+      secundarios: op.responsableIa ? [] : secundarios.map((s) => s.userId),
+      deOportunidad: true,
+    });
+  }
+  const chat = await responsablesDelChat(session.organizationId, id);
+  return Response.json({ ...chat, deOportunidad: false });
+});
 
 const cuerpoSchema = z.object({
   /** Una persona del equipo o `"ia"` (el agente). */
