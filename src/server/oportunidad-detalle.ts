@@ -1,4 +1,4 @@
-import { nombreYApellido } from "@/lib/nombre-apellido";
+import { conNombreDeContacto, nombreYApellido } from "@/lib/nombre-apellido";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
