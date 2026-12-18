@@ -26,6 +26,8 @@ import {
   OCULTAS_POR_DEFECTO,
   anchoArrastrado,
   columnasPipeline,
+  diasCorto,
+  separarSinRespuesta,
   ordenar,
   type ClaveColumna,
   type FormaDeVer,
@@ -768,9 +770,36 @@ function Pipeline({
   const [sobre, setSobre] = useState<string | null>(null);
   /** Cuántas tarjetas se ven en cada columna (las demás, con «Mostrar más»). */
   const [visiblesPor, setVisiblesPor] = useState<Record<string, number>>({});
+  // v17 — El grupo «sin respuesta» de cada columna: plegado por defecto, y se
+  // recuerda abierto o cerrado por columna en este navegador.
+  const [abiertosSR, setAbiertosSR] = useState<Record<string, boolean>>({});
+  const [visiblesSR, setVisiblesSR] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      const t = window.localStorage.getItem(CLAVE_SIN_RESPUESTA);
+      if (t) setAbiertosSR(JSON.parse(t) as Record<string, boolean>);
+    } catch {
+      /* sin preferencias guardadas */
+    }
+  }, []);
+  function alternarSR(estado: string) {
+    setAbiertosSR((a) => {
+      const nuevo = { ...a, [estado]: !a[estado] };
+      try {
+        window.localStorage.setItem(CLAVE_SIN_RESPUESTA, JSON.stringify(nuevo));
+      } catch {
+        /* el navegador no guarda: queda en memoria */
+      }
+      return nuevo;
+    });
+  }
   return (
     <div className="flex gap-3 overflow-x-auto pb-2">
-      {columnas.map((c) => (
+      {columnas.map((c) => {
+        const { activas, sinRespuesta } = separarSinRespuesta(c.items);
+        const abiertoSR = Boolean(abiertosSR[c.estado]);
+        const verSR = visiblesSR[c.estado] ?? POR_COLUMNA;
+        return (
         <section
           key={c.estado}
           onDragOver={(e) => {
@@ -796,14 +825,14 @@ function Pipeline({
               <span aria-hidden className="size-2 rounded-full" style={{ background: colorDeEtapa(c.estado).solido }} />
               <span className="text-[13.5px] font-semibold">{nombreEstado(voc, c.estado)}</span>
               <span className="rounded-full bg-muted px-[7px] py-px text-[11.5px] font-semibold text-text-2">
-                {c.items.length}
+                {activas.length}
               </span>
             </span>
             {c.total > 0 && (
               <span className="text-[11.5px] tabular-nums text-text-3">{plata(c.total, null, moneda)}</span>
             )}
           </header>
-          {c.items.slice(0, visiblesPor[c.estado] ?? POR_COLUMNA).map((o) => (
+          {activas.slice(0, visiblesPor[c.estado] ?? POR_COLUMNA).map((o) => (
             <Tarjeta
               key={o.id}
               o={o}
@@ -813,7 +842,7 @@ function Pipeline({
               onArrastrar={onMover ? setArrastrando : undefined}
             />
           ))}
-          {c.items.length > (visiblesPor[c.estado] ?? POR_COLUMNA) && (
+          {activas.length > (visiblesPor[c.estado] ?? POR_COLUMNA) && (
             <button
               type="button"
               onClick={() =>
@@ -821,13 +850,77 @@ function Pipeline({
               }
               className="rounded-md py-1.5 text-[12.5px] font-medium text-text-2 hover:bg-accent hover:text-foreground"
             >
-              Mostrar más ({c.items.length - (visiblesPor[c.estado] ?? POR_COLUMNA)})
+              Mostrar más ({activas.length - (visiblesPor[c.estado] ?? POR_COLUMNA)})
             </button>
           )}
           {c.items.length === 0 && <p className="px-1 py-3 text-center text-[12px] text-text-3">Nada acá</p>}
+          {/* v17 — Las que no responden, plegadas al pie. */}
+          {sinRespuesta.length > 0 && (
+            <div className="mt-auto flex flex-col gap-1 pt-1">
+              <button
+                type="button"
+                aria-expanded={abiertoSR}
+                onClick={() => alternarSR(c.estado)}
+                className="flex items-center gap-1.5 rounded-md border border-dashed border-border-strong px-2 py-1.5 text-left text-[12px] font-medium text-[#64748b] hover:bg-accent"
+              >
+                <ChevronRight className={cn("size-3.5 transition-transform", abiertoSR && "rotate-90")} />
+                {sinRespuesta.length} sin respuesta
+              </button>
+              {abiertoSR && (
+                <>
+                  {sinRespuesta.slice(0, verSR).map((o) => (
+                    <FilaSinRespuesta key={o.id} o={o} onArrastrar={onMover ? setArrastrando : undefined} />
+                  ))}
+                  {sinRespuesta.length > verSR && (
+                    <button
+                      type="button"
+                      onClick={() => setVisiblesSR((v) => ({ ...v, [c.estado]: verSR + POR_COLUMNA }))}
+                      className="rounded-md py-1 text-[12px] font-medium text-text-2 hover:bg-accent hover:text-foreground"
+                    >
+                      Cargar {Math.min(POR_COLUMNA, sinRespuesta.length - verSR)} más
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </section>
-      ))}
+        );
+      })}
     </div>
+  );
+}
+
+const CLAVE_SIN_RESPUESTA = "vocero:pipeline:sin-respuesta";
+
+/** v17 — Una oportunidad que no responde, como fila compacta al pie de su columna. */
+function FilaSinRespuesta({ o, onArrastrar }: { o: OportunidadDto; onArrastrar?: (id: string) => void }) {
+  const inicial = (o.nombre.trim()[0] ?? "?").toUpperCase();
+  return (
+    <Link
+      href={`/oportunidades/${o.id}`}
+      draggable={!!onArrastrar}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        onArrastrar?.(o.id);
+      }}
+      title={o.sinRespuesta ?? undefined}
+      className="flex h-[26px] items-center gap-1.5 rounded-md bg-[#f1f5f9] px-1.5 text-[12px] text-[#64748b] hover:bg-[#e2e8f0]"
+    >
+      <span
+        aria-hidden
+        className="grid size-[18px] shrink-0 place-items-center rounded-full bg-[#cbd5e1] text-[10px] font-semibold text-white"
+      >
+        {inicial}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{o.nombre}</span>
+      {o.paraCerrar && (
+        <span className="shrink-0 rounded px-1 text-[10.5px] font-semibold" style={{ background: "#fdf0f0", color: "#b73535" }}>
+          cerrar
+        </span>
+      )}
+      <span className="shrink-0 tabular-nums">{diasCorto(o.ultimoIntentoAt)}</span>
+    </Link>
   );
 }
 

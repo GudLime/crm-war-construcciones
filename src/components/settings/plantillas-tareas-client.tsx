@@ -301,7 +301,7 @@ export function PlantillasTareasClient() {
                 : "Se le sugiere al vendedor en la oportunidad; él decide si la crea."}
             </p>
             <label className="block space-y-1">
-              <span className="text-[12px] font-medium text-text-3">Nombre (acepta {"{nombre}"}, {"{edificio}"}…)</span>
+              <span className="text-[12px] font-medium text-text-3">Nombre (acepta {"{nombre}"}, {"{contacto}"}, {"{edificio}"}…)</span>
               <input
                 value={borrador.nombre}
                 onChange={(e) => setBorrador({ ...borrador, nombre: e.target.value })}

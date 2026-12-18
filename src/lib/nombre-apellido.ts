@@ -20,3 +20,23 @@ export function nombreYApellido(c: {
 export function nombreCompleto(nombre: string, apellido: string | null | undefined): string {
   return [nombre.trim(), apellido?.trim() ?? ""].filter(Boolean).join(" ");
 }
+
+/**
+ * v17 — Los títulos de las tareas llevan el nombre del contacto de forma
+ * dinámica: se guarda `{contacto}` (nombre completo) o `{nombre}` (el primer
+ * nombre) y se completa al mostrarlas, así un cambio de nombre se ve en todas
+ * sus tareas.
+ */
+export const VARIABLE_CONTACTO = "{contacto}";
+const VARIABLES_DE_CONTACTO = /\{(contacto|nombre)\}/g;
+
+export function conNombreDeContacto(titulo: string, nombre: string | null | undefined): string {
+  if (!/\{(contacto|nombre)\}/.test(titulo)) return titulo;
+  const completo = nombre?.trim() ?? "";
+  const primero = completo.split(/\s+/)[0] ?? "";
+  return titulo
+    .replace(VARIABLES_DE_CONTACTO, (_, v: string) => (v === "contacto" ? completo : primero))
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ ([,.;:!?])/g, "$1")
+    .trim();
+}

@@ -103,7 +103,7 @@ export function instanteAntesDelCierre(vence: string, ultimoEntranteAt: string |
   return Number.isFinite(at) && at > Date.parse(ahora) ? new Date(at).toISOString() : null;
 }
 
-export const VARIABLES = ["nombre", "vendedor", "edificio", "unidad", "fecha_visita"] as const;
+export const VARIABLES = ["nombre", "contacto", "vendedor", "edificio", "unidad", "fecha_visita"] as const;
 
 export type Plantilla = {
   id: string;
@@ -174,6 +174,8 @@ export type Sugerencia = {
   mensaje: string | null;
   /** 0081 — v13: la plantilla de WhatsApp aprobada con que sale (variables desde el CRM). */
   waPlantillaId?: string | null;
+  /** v17 — El título tal como se guarda, con `{contacto}` en lugar del nombre. */
+  tituloGuardado?: string;
 };
 
 const DIA = 86_400_000;
@@ -189,6 +191,22 @@ const fechaPorDefecto = (iso: string) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return { dia: `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}`, hora: `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}` };
 };
+
+/**
+ * v17 — Como `completarMensaje`, pero `{nombre}` y `{contacto}` quedan tal
+ * cual: el título se guarda así y se completa al mostrarlo.
+ */
+export function guardarVariablesDeContacto(
+  texto: string,
+  valores: Partial<Record<(typeof VARIABLES)[number], string | null>>
+): string {
+  const marcas = ["\u0001", "\u0002"] as const;
+  return completarMensaje(texto.replace(/\{nombre\}/g, marcas[0]).replace(/\{contacto\}/g, marcas[1]), valores)
+    .split(marcas[0])
+    .join("{nombre}")
+    .split(marcas[1])
+    .join("{contacto}");
+}
 
 /** Reemplaza `{variable}`; si falta el dato queda vacío (nunca se ve una llave). */
 export function completarMensaje(mensaje: string, valores: Partial<Record<(typeof VARIABLES)[number], string | null>>): string {
@@ -289,6 +307,8 @@ export function sugerencias(
   const fmt = ctx.formatearFecha ?? fechaPorDefecto;
   const valores = {
     nombre: ctx.datos.nombre?.trim().split(/\s+/)[0] ?? null,
+    // v17 — El nombre completo del contacto.
+    contacto: ctx.datos.nombre?.trim() || null,
     vendedor: ctx.datos.vendedor?.trim().split(/\s+/)[0] ?? null,
     edificio: ctx.datos.edificio,
     unidad: ctx.datos.unidad,
@@ -326,6 +346,9 @@ export function sugerencias(
       plantillaId: p.id,
       // v9 — El nombre también acepta {nombre}, {edificio}…
       titulo: completarMensaje(p.nombre, valores) || p.nombre,
+      // v17 — Lo que se guarda: el nombre del contacto queda como {contacto}
+      // y se completa al mostrar la tarea (cambia si cambia el contacto).
+      tituloGuardado: guardarVariablesDeContacto(p.nombre, valores) || p.nombre,
       tipo: p.tipo,
       vence,
       ...(antesDelCierre ? { venceAt: antesDelCierre } : {}),

@@ -177,7 +177,8 @@ export const contact = pgTable(
      * que renombro a alguien como "Juan - obra Polanco" no puede perder ese
      * trabajo con el siguiente mensaje.
      */
-    nameSource: text("name_source", { enum: ["perfil", "manual"] })
+    /** v17 — `formulario`: el nombre y apellido del formulario de Meta Ads (WhatsApp no lo pisa). */
+    nameSource: text("name_source", { enum: ["perfil", "manual", "formulario"] })
       .notNull()
       .default("perfil"),
     /**

@@ -233,7 +233,7 @@ export async function insertarTareaDeSugerencia(
     .values({
       id,
       organizationId,
-      titulo: s.titulo,
+      titulo: s.tituloGuardado ?? s.titulo,
       tipo: s.tipo as typeof schema.tareaVenta.$inferInsert.tipo,
       estado: programado ? "programado" : "realizar",
       fecha,

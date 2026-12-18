@@ -272,6 +272,11 @@ export async function getOrCreateContactByIdentity(
         .update(schema.contact)
         .set(patch)
         .where(eq(schema.contact.id, existing.id));
+      // v17 — Sus oportunidades llevan su nombre.
+      if (patch.name) {
+        const { nombreDelContactoEnSusOportunidades } = await import("@/server/nombre-contacto");
+        await nombreDelContactoEnSusOportunidades(existing.organizationId, existing.id, patch.name);
+      }
       Object.assign(existing, patch);
     }
     return { contact: existing, isNew: false };
