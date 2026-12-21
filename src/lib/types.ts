@@ -14,6 +14,8 @@ export type ConversationDto = {
     deLaEmpresa?: boolean;
     /** v11 — Compró: su chat no se archiva y lleva el badge «Comprador». */
     comprador?: boolean;
+    /** v18 — Los tipos del contacto (Proveedor, Propio…), para el texto junto al origen. */
+    tiposContacto?: string[];
   };
   stageName: string | null;
   /**
@@ -22,7 +24,16 @@ export type ConversationDto = {
    * `archivada`: cerrada, sin otra abierta y sin mensajes del cliente desde
    * el cierre → va a la pestaña «Cerrados».
    */
-  oportunidad?: { estado: string; origen: string | null; archivada: boolean } | null;
+  oportunidad?: {
+    estado: string;
+    origen: string | null;
+    tipo?: string | null;
+    /** v18 — Sus edificios (respuestas rápidas de ese edificio primero). */
+    edificioIds?: string[];
+    archivada: boolean;
+  } | null;
+  /** v18 — Quién lo lleva (la oportunidad abierta o el chat): principal («ia» = el agente) y secundarios. */
+  responsables?: { principal: string; secundarios: string[] } | null;
   aiEnabled: boolean;
   handoffAt: string | null;
   handoffReason: string | null;

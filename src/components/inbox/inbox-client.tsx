@@ -118,11 +118,13 @@ export function InboxClient({
    * a un operador el servidor le da solo lo suyo.
    */
   const [filtros, setFiltrosEstado] = useState<FiltrosBandeja>({ responsables: ["yo"], derivadas: false, etapasOcultas: [] });
-  const [equipo, setEquipo] = useState<{ admin: boolean; yo: string | null; miembros: { userId: string; nombre: string }[] }>({
-    admin: false,
-    yo: null,
-    miembros: [],
-  });
+  const [equipo, setEquipo] = useState<{
+    admin: boolean;
+    yo: string | null;
+    miembros: { userId: string; nombre: string }[];
+    colores: Record<string, string>;
+    agente: string;
+  }>({ admin: false, yo: null, miembros: [], colores: {}, agente: "Agente" });
   useEffect(() => {
     setFiltrosEstado((f) => leerFiltrosBandeja(f));
   }, []);
@@ -133,9 +135,26 @@ export function InboxClient({
   useEffect(() => {
     void fetch("/api/equipo")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { equipo: { userId: string; nombre: string }[]; yo: string; admin?: boolean } | null) => {
-        if (d) setEquipo({ admin: d.admin === true, yo: d.yo, miembros: d.equipo });
-      })
+      .then(
+        (
+          d: {
+            equipo: { userId: string; nombre: string }[];
+            yo: string;
+            admin?: boolean;
+            colores?: Record<string, string>;
+            agente?: string;
+          } | null
+        ) => {
+          if (d)
+            setEquipo({
+              admin: d.admin === true,
+              yo: d.yo,
+              miembros: d.equipo,
+              colores: d.colores ?? {},
+              agente: d.agente ?? "Agente",
+            });
+        }
+      )
       .catch(() => undefined);
   }, []);
   // Inicio — `/inbox?derivadas=1` abre en las derivaciones de la IA sin tomar.
@@ -423,13 +442,22 @@ export function InboxClient({
   );
 
   const patchConversation = useCallback(
-    async (patch: { aiEnabled?: boolean; reactivate?: boolean }) => {
+    async (patch: { aiEnabled?: boolean; reactivate?: boolean; iaAsignada?: boolean }) => {
       if (!selectedIdRef.current) return;
-      await fetch(`/api/conversations/${selectedIdRef.current}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(patch),
-      }).catch(() => null);
+      // v18 — El interruptor de la IA asigna o desasigna al agente.
+      if (patch.iaAsignada !== undefined) {
+        await fetch(`/api/conversations/${selectedIdRef.current}/ia`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ activa: patch.iaAsignada }),
+        }).catch(() => null);
+      } else {
+        await fetch(`/api/conversations/${selectedIdRef.current}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(patch),
+        }).catch(() => null);
+      }
       void refetchConversations();
     },
     [refetchConversations]
@@ -477,7 +505,14 @@ export function InboxClient({
           selectedId={selectedId}
           onSelect={select}
           onSeeded={() => void refetchConversations()}
-          filtros={{ valor: filtros, onChange: setFiltros, equipo: equipo.miembros, yo: equipo.yo }}
+          filtros={{
+            valor: filtros,
+            onChange: setFiltros,
+            equipo: equipo.miembros,
+            yo: equipo.yo,
+            colores: equipo.colores,
+            agente: equipo.agente,
+          }}
           admin={equipo.admin}
           onAsignado={() => void refetchConversations()}
         />

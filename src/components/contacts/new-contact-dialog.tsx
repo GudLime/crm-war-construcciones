@@ -245,8 +245,8 @@ export function NewContactDialog({
               ))}
             </Select>
             <p className="text-[11px] text-text-3">
-              Lo que la persona es (puede ser varias cosas). Alquiler, Inmobiliaria,
-              Proveedor y Propio los atiende una persona, sin IA.
+              Lo que la persona es (puede ser varias cosas). La IA contesta solo los chats
+              asignados al agente; los de la empresa nunca van a la IA.
             </p>
           </div>
           )}

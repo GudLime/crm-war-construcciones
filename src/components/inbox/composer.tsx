@@ -35,9 +35,11 @@ import { EmojiPicker } from "./emoji-picker";
 import { insertAtSelection } from "@/lib/emojis";
 import { VoiceRecorder, type NotaGrabada } from "./voice-recorder";
 import { QuickReplyMenu } from "./quick-reply-menu";
+import { estaAbierta, type EstadoOportunidad } from "@/lib/ventas";
 import { guardarBorrador, leerBorrador } from "@/lib/borradores";
 import {
   aplicarRespuesta,
+  agruparRespuestas,
   filtrarRespuestas,
   rellenarVariables,
   tokenRapido,
@@ -706,7 +708,15 @@ export function Composer({
   }
 
   // 049 — El menú de respuestas rápidas, si hay una `/` escribiéndose.
-  const opcionesRapidas = token ? filtrarRespuestas(respuestas ?? [], token.consulta).slice(0, 50) : [];
+  // v18 — En un chat con oportunidad, primero las de su edificio.
+  const { ordenadas: opcionesRapidas, grupos: gruposRapidos } = token
+    ? agruparRespuestas(
+        filtrarRespuestas(respuestas ?? [], token.consulta).slice(0, 50),
+        conversation.oportunidad && estaAbierta(conversation.oportunidad.estado as EstadoOportunidad)
+          ? (conversation.oportunidad.edificioIds ?? [])
+          : []
+      )
+    : { ordenadas: [], grupos: [] };
   const menuRapido = token !== null && respuestas !== null && cerradoEn !== token.inicio;
 
   const canSubmit = file !== null || text.trim().length > 0 || adjuntosRapidos.length > 0;
@@ -860,6 +870,7 @@ export function Composer({
         {menuRapido && (
           <QuickReplyMenu
             opciones={opcionesRapidas}
+            grupos={gruposRapidos}
             activa={activa}
             vacio={(respuestas ?? []).length === 0}
             puedeEditar={puedeEditarRespuestas}

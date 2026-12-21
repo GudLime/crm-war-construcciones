@@ -1,3 +1,4 @@
+import { TIPOS_CONTACTO, TIPOS_OPORTUNIDAD } from "./ventas";
 /**
  * 052 — El filtro «Por vencer» de la bandeja y el aviso «Vence en…» de la
  * fila. Puros, para probarlos sin navegador. («Sin responder» se quitó en la
@@ -27,4 +28,23 @@ export function etiquetaVence(ms: number): string {
 /** v17 — ¿Se ve este chat con las etapas elegidas? Sin oportunidad, siempre. */
 export function pasaEtapas(estado: string | null | undefined, ocultas: readonly string[]): boolean {
   return !estado || !ocultas.includes(estado);
+}
+
+/**
+ * v18 — El texto junto al origen en la lista de chats: el tipo de la
+ * oportunidad (Venta, Alquiler, Inmobiliaria) o, sin oportunidad, el del
+ * contacto (Proveedor, Inquilino…). «Comprador» y «De la empresa» ya tienen
+ * su propia marca.
+ */
+const TIPO_OPORTUNIDAD_ETIQUETA: Record<string, string> = Object.fromEntries(TIPOS_OPORTUNIDAD.map((t) => [t.value, t.label]));
+const TIPO_CONTACTO_ETIQUETA: Record<string, string> = Object.fromEntries(TIPOS_CONTACTO.map((t) => [t.value, t.label]));
+
+export function etiquetaTipoDeChat(c: {
+  oportunidad?: { tipo?: string | null } | null;
+  contact: { tiposContacto?: readonly string[] };
+}): string | null {
+  const t = c.oportunidad?.tipo;
+  if (t) return TIPO_OPORTUNIDAD_ETIQUETA[t] ?? null;
+  for (const tc of c.contact.tiposContacto ?? []) if (TIPO_CONTACTO_ETIQUETA[tc]) return TIPO_CONTACTO_ETIQUETA[tc]!;
+  return null;
 }

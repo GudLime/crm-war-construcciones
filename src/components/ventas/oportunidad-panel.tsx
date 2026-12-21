@@ -27,16 +27,13 @@ import { ExtraOportunidadChat } from "@/components/extensiones/oportunidad-chat"
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { useMotivosCierre } from "@/components/ventas/use-motivos-cierre";
 
-/** v4 — Con quién NO habla la IA (lo atiende una persona). */
-function avisoSinIa(tipos: readonly TipoContacto[], tipoOportunidad: string | null | undefined, conAbierta: boolean): string | null {
-  if (conAbierta) {
-    if (tipoOportunidad === "alquiler") return "Alquiler: lo atiende una persona, sin IA.";
-    if (tipoOportunidad === "inmobiliaria") return "Inmobiliaria: la atiende una persona, sin IA.";
-    return null;
-  }
-  if (tipos.includes("propio")) return "De la empresa: sin IA ni oportunidades.";
-  if (tipos.includes("proveedor")) return "Proveedor: lo atiende una persona, sin IA.";
-  if (tipos.includes("inmobiliaria")) return "Inmobiliaria: la atiende una persona, sin IA.";
+/**
+ * v4 — Con quién NO habla la IA. v18 — Desde la v14 la IA contesta lo que
+ * tiene asignado (lo muestra el interruptor «IA en esta conversación»): por
+ * tipo solo queda afuera un contacto de la empresa.
+ */
+function avisoSinIa(tipos: readonly TipoContacto[], conAbierta: boolean): string | null {
+  if (!conAbierta && tipos.includes("propio")) return "De la empresa: sin IA ni oportunidades.";
   return null;
 }
 
@@ -139,6 +136,8 @@ export function OportunidadPanel({
     motivoCierre?: string | null;
     edificioIds?: string[];
     ambientes?: number[];
+    /** v18 — El tipo, desde el panel del chat. */
+    tipo?: "venta" | "alquiler" | "inmobiliaria";
   }) {
     if (!datos?.abierta) return;
     void pedir(`/api/contacts/${contactId}/oportunidad`, {
@@ -156,7 +155,7 @@ export function OportunidadPanel({
     ...voc.cierres.filter((e) => !voc.camino.includes(e)),
   ];
   const pasoActual = abierta ? pasos.indexOf(abierta.estado) : -1;
-  const aviso = avisoSinIa(tiposContacto, abierta?.tipo, Boolean(abierta));
+  const aviso = avisoSinIa(tiposContacto, Boolean(abierta));
   const Extra = enChat && abierta ? ExtraOportunidadChat : null;
 
   /** El interés de la oportunidad: edificio, tipología (ambientes) y, con la extensión, unidades. */
@@ -165,6 +164,25 @@ export function OportunidadPanel({
       enChat ? (
         // v5 — En el chat, desplegables en lugar de pastillas: ocupan menos.
         <>
+          {/* v18 — El tipo de la oportunidad, editable ahí mismo. */}
+          <p className="mb-1.5 text-[11px] font-medium text-text-2">Tipo</p>
+          <Select
+            aria-label="Tipo de oportunidad"
+            value={abierta.tipo ?? ""}
+            placeholder="Sin tipo"
+            disabled={guardando}
+            onValueChange={(v) => {
+              if (v === "venta" || v === "alquiler" || v === "inmobiliaria") cambiarOportunidad({ tipo: v });
+            }}
+            className="mb-3 h-8 w-full"
+          >
+            {!abierta.tipo && <option value="">Sin tipo</option>}
+            {TIPOS_OPORTUNIDAD.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
           <p className="mb-1.5 text-[11px] font-medium text-text-2">Edificio</p>
           <Select
             multiple
