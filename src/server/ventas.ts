@@ -1,5 +1,5 @@
 import { conNombreDeContacto } from "@/lib/nombre-apellido";
-import { asc, count, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { heredarResponsablesDelChat } from "@/server/chat-asignado";
@@ -239,6 +239,8 @@ export type OportunidadDto = {
   origen: string | null;
   contactId: string | null;
   contactoNombre: string | null;
+  /** v19 — El contacto ya tiene chat: sin él, «Ir al chat» se ve gris. */
+  conChat?: boolean;
   /** v4 — Para el buscador de Oportunidades. */
   contactoTelefono?: string | null;
   contactoEmail?: string | null;
@@ -836,6 +838,12 @@ export async function listarOportunidades(
       contactoEmail: schema.contact.email,
       edificioNombre: schema.edificio.nombre,
       unidad: schema.departamento.unidad,
+      conChat: sql<boolean>`exists (
+        select 1 from conversation c
+        where c.organization_id = ${schema.oportunidad.organizationId}
+          and c.contact_id = ${schema.oportunidad.contactId}
+          and c.is_test = false
+      )`,
     })
     .from(schema.oportunidad)
     .leftJoin(schema.contact, eq(schema.contact.id, schema.oportunidad.contactId))
@@ -868,6 +876,7 @@ export async function listarOportunidades(
     secundarioIds: secundarios.get(f.op.id) ?? [],
     contactoTelefono: f.contactoTelefono,
     contactoEmail: f.contactoEmail,
+    conChat: Boolean(f.conChat),
   }));
 }
 

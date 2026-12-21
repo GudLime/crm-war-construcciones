@@ -12,6 +12,7 @@ import type { EventoHiloDto } from "@/lib/eventos-hilo";
 import type {
   ConversationDto,
   MessageDto,
+  MessageMediaDto,
   QuotedMessageDto,
 } from "@/lib/types";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
@@ -37,6 +38,11 @@ type PendingOut = {
   id: string;
   conversationId: string;
   text: string;
+  /**
+   * v19 — Un adjunto que sube: la burbuja sale con su vista previa y el
+   * relojito, y se retira cuando el servidor lo guardó (no se empareja por texto).
+   */
+  media?: MessageMediaDto;
   /** 039: la cita viaja también en la burbuja provisional. */
   replyTo: QuotedMessageDto | null;
   createdAt: string;
@@ -250,6 +256,14 @@ export function InboxClient({
   const conversationParam = searchParams.get("conversation");
   const [pedida, setPedida] = useState<string | null>(null);
   useEffect(() => setPedida(conversationParam), [conversationParam]);
+  // v19 — Por un link interno se quitan los filtros: si no, un chat que no
+  // entra en los últimos filtros guardados no se encontraba y no se abría.
+  const [limpiarFiltros, setLimpiarFiltros] = useState(0);
+  useEffect(() => {
+    if (!conversationParam && !contactParam) return;
+    setFiltros({ responsables: [], derivadas: false, etapasOcultas: [] });
+    setLimpiarFiltros((n) => n + 1);
+  }, [conversationParam, contactParam, setFiltros]);
   useEffect(() => {
     const alPedir = (e: Event) => setPedida((e as CustomEvent<string>).detail);
     window.addEventListener(EVENTO_ABRIR_CONVERSACION, alPedir);
@@ -352,6 +366,7 @@ export function InboxClient({
     if (propios.length === 0) return messages;
     const emparejados = new Set<string>();
     const visibles = propios.filter((p) => {
+      if (p.media) return true;
       const real = messages.find(
         (m) =>
           !emparejados.has(m.id) &&
@@ -369,13 +384,13 @@ export function InboxClient({
         id: p.id,
         conversationId: p.conversationId,
         direction: "out",
-        type: "text",
+        type: p.media ? p.media.kind : "text",
         text: p.text,
         status: "pending",
         error: null,
         aiGenerated: false,
         origin: "operator",
-        media: null,
+        media: p.media ?? null,
         quotable: false,
         replyTo: p.replyTo,
         createdAt: p.createdAt,
@@ -428,6 +443,79 @@ export function InboxClient({
         }
         // Primero traer el mensaje real, después quitar el provisional: al
         // revés, la burbuja parpadearía.
+        await refetchMessages(conversationId);
+        drop();
+        void refetchConversations();
+        return null;
+      };
+
+      const queued = sendQueue.current.then(run, run);
+      sendQueue.current = queued.catch(() => null);
+      return queued;
+    },
+    [refetchMessages, refetchConversations]
+  );
+
+  /**
+   * v19 — Un adjunto sale del compositor al tocar enviar: aparece en el hilo
+   * con el relojito y sube en la misma fila que los textos (el orden se
+   * respeta). `onProgreso` va de 0 a 1 para el anillo del botón. Si falla, la
+   * burbuja se retira y el error vuelve al compositor.
+   */
+  const sendMedia = useCallback(
+    async (
+      item: {
+        armar: () => Promise<FormData>;
+        vista: { kind: MessageMediaDto["kind"]; mimeType: string | null; fileName: string | null; fileSize: number | null; previewUrl?: string };
+        pie: string | null;
+      },
+      onProgreso: (fraccion: number) => void,
+      omitir?: () => string | null
+    ): Promise<string | null> => {
+      const conversationId = selectedIdRef.current;
+      if (!conversationId) return "Sin conversación seleccionada";
+      const tmpId = `tmp_${++tmpSeq.current}`;
+      setPending((prev) => [
+        ...prev,
+        {
+          id: tmpId,
+          conversationId,
+          text: item.pie ?? "",
+          replyTo: null,
+          createdAt: new Date().toISOString(),
+          media: {
+            assetId: tmpId,
+            kind: item.vista.kind,
+            mimeType: item.vista.mimeType,
+            fileName: item.vista.fileName,
+            fileSize: item.vista.fileSize,
+            caption: item.pie,
+            fetchStatus: "available",
+            payload: null,
+            previewUrl: item.vista.previewUrl,
+          },
+        },
+      ]);
+      const drop = () => setPending((prev) => prev.filter((p) => p.id !== tmpId));
+
+      const run = async (): Promise<string | null> => {
+        const saltar = omitir?.();
+        if (saltar) {
+          drop();
+          return saltar;
+        }
+        let form: FormData;
+        try {
+          form = await item.armar();
+        } catch (err) {
+          drop();
+          return err instanceof Error ? err.message : "No se pudo preparar el adjunto";
+        }
+        const err = await subirConProgreso(`/api/conversations/${conversationId}/messages/media`, form, onProgreso);
+        if (err) {
+          drop();
+          return err;
+        }
         await refetchMessages(conversationId);
         drop();
         void refetchConversations();
@@ -500,6 +588,7 @@ export function InboxClient({
         )}
       >
         <ConversationList
+          limpiarFiltros={limpiarFiltros}
           conversations={conversations}
           channels={channels}
           selectedId={selectedId}
@@ -598,6 +687,7 @@ export function InboxClient({
               key={selected.id}
               conversation={selected}
               onSend={sendText}
+              onSendMedia={sendMedia}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}
               onSent={() => {
@@ -696,4 +786,32 @@ export function InboxClient({
       </section>
     </div>
   );
+}
+
+/**
+ * v19 — El POST del adjunto con progreso de subida (fetch no lo informa).
+ * Devuelve null si salió o el mensaje de error.
+ */
+function subirConProgreso(url: string, form: FormData, onProgreso: (f: number) => void): Promise<string | null> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgreso(Math.min(1, e.loaded / e.total));
+    };
+    xhr.onload = () => {
+      onProgreso(1);
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
+      let mensaje: string | null = null;
+      try {
+        mensaje = (JSON.parse(xhr.responseText) as { error?: { message?: string } }).error?.message ?? null;
+      } catch {
+        mensaje = null;
+      }
+      resolve(mensaje ?? `Error ${xhr.status}`);
+    };
+    xhr.onerror = () =>
+      resolve("No se pudo conectar con el servidor. Lo que ibas a mandar sigue aquí para reintentar.");
+    xhr.send(form);
+  });
 }

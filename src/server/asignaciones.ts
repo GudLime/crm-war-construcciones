@@ -78,7 +78,10 @@ function columnasTarjeta(organizationId: string) {
       join ${schema.conversation} cv on cv.id = m.conversation_id
       where cv.organization_id = ${organizationId} and cv.contact_id = o.contact_id and cv.is_test = false
         and m.direction = 'in' and m.text is not null and m.text <> ''
-      order by m.created_at desc limit 1) as ultimo`;
+      order by m.created_at desc limit 1) as ultimo,
+    (select cv.id from ${schema.conversation} cv
+      where cv.organization_id = ${organizationId} and cv.contact_id = o.contact_id and cv.is_test = false
+      order by cv.last_message_at desc nulls last limit 1) as conversacion`;
 }
 
 function tarjeta(f: Fila, edificios: Map<string, EdificioCorto>): TarjetaAsignacion & { edificioIds: string[] } {
@@ -95,6 +98,7 @@ function tarjeta(f: Fila, edificios: Map<string, EdificioCorto>): TarjetaAsignac
     ambientes: Array.isArray(f.ambientes) ? (f.ambientes as unknown[]).map(Number) : [],
     telefono: (f.telefono as string | null) ?? null,
     ultimoMensaje: ultimo || null,
+    conversationId: typeof f.conversacion === "string" ? f.conversacion : null,
     creadaAt: String(f.creada),
     esperaMin: Math.round(Number(f.espera ?? 0)),
     sugerencia: null,

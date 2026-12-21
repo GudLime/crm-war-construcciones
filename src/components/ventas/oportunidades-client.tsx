@@ -34,6 +34,10 @@ import {
 } from "./ui";
 import { Select } from "@/components/ui/select";
 import { Ventana } from "@/components/ui/ventana";
+import { VentanaNuevoContacto } from "@/components/contacts/ventana-nuevo-contacto";
+
+/** v19 — La opción del desplegable de contacto que abre el alta. */
+const NUEVO_CONTACTO = "__nuevo__";
 
 /** Minúsculas y sin acentos, para buscar «Olazábal» con «olazabal». */
 function normalizarBusqueda(s: string): string {
@@ -108,6 +112,8 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
   const avisar = useAvisoGuardado();
   const [filas, setFilas] = useState<OportunidadDto[]>([]);
   const [contactos, setContactos] = useState<Contacto[]>([]);
+  // v19 — La ventana para crear un contacto desde la oportunidad.
+  const [creandoContacto, setCreandoContacto] = useState(false);
   const [edificios, setEdificios] = useState<EdificioDto[]>([]);
   const [origenes, setOrigenes] = useState<OrigenDto[]>([]);
   const [unidades, setUnidades] = useState<(DepartamentoDto & { edificioNombre: string })[]>([]);
@@ -430,9 +436,14 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
             <Campo label="Contacto asociado">
               <Select
                 value={form.contactId}
-                onValueChange={(contactId) => setForm({ ...form, contactId })}
+                onValueChange={(contactId) => {
+                  // v19 — Crear el contacto ahí mismo, en una ventana encima.
+                  if (contactId === NUEVO_CONTACTO) return setCreandoContacto(true);
+                  setForm({ ...form, contactId });
+                }}
               >
                 <option value="">Sin contacto</option>
+                <option value={NUEVO_CONTACTO}>+ Crear contacto nuevo…</option>
                 {contactos.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name || c.phone || c.id}
@@ -538,6 +549,17 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
               )}
             </Acciones>
           </form>
+          {creandoContacto && (
+            <VentanaNuevoContacto
+              detalle={`Al guardarlo queda como contacto de esta ${singular}.`}
+              onCerrar={() => setCreandoContacto(false)}
+              onCreado={(c) => {
+                setCreandoContacto(false);
+                setContactos((prev) => (prev.some((x) => x.id === c.id) ? prev : [c, ...prev]));
+                setForm((f) => ({ ...f, contactId: c.id, nombre: f.nombre.trim() ? f.nombre : (c.name ?? f.nombre) }));
+              }}
+            />
+          )}
         </Ventana>
       )}
 
