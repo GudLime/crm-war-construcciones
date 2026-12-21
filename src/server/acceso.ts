@@ -78,8 +78,21 @@ export function contactoDeResponsables(a: Alcance, col: AnyPgColumn, pedido: str
   if (!a.admin) return contactoVisible(a, col);
   const ids = (pedido ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (!ids.length || ids.includes("todos")) return undefined;
-  const personas = ids.filter((x) => x !== "sin").map((x) => (x === "yo" ? a.userId : x));
+  const personas = ids.filter((x) => x !== "sin" && x !== "ia").map((x) => (x === "yo" ? a.userId : x));
   const partes: SQL[] = [];
+  // v18 — Lo que lleva el agente: la oportunidad abierta a su cargo o el chat asignado a la IA.
+  if (ids.includes("ia")) {
+    partes.push(sql`(exists (
+      select 1 from ${schema.oportunidad} o
+      where o.organization_id = ${a.organizationId}
+        and o.contact_id = ${col}
+        and o.responsable_ia
+        and o.cerrada_at is null
+    ) or exists (
+      select 1 from ${schema.contact} ci
+      where ci.id = ${col} and ci.chat_ia
+    ))`);
+  }
   if (personas.length) {
     partes.push(sql`exists (
       select 1 from ${schema.oportunidad} o
@@ -112,7 +125,10 @@ export function contactoDeResponsables(a: Alcance, col: AnyPgColumn, pedido: str
       select 1 from ${schema.oportunidad} o
       where o.organization_id = ${a.organizationId}
         and o.contact_id = ${col}
-        and o.responsable_user_id is not null
+        and (o.responsable_user_id is not null or o.responsable_ia)
+    ) and not exists (
+      select 1 from ${schema.contact} ci
+      where ci.id = ${col} and ci.chat_ia
     ) and not exists (
       select 1 from ${schema.contactoResponsable} cr
       where cr.organization_id = ${a.organizationId} and cr.contact_id = ${col}

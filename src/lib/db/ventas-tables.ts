@@ -496,6 +496,8 @@ export const ventasAjustes = pgTable("ventas_ajustes", {
     .$type<{ origenes: string[]; edificios: string[]; destino: string }[]>()
     .notNull()
     .default([]),
+  /** 0086 — v18: el color de cada persona del equipo (id de usuario o "ia") para su ícono. */
+  coloresEquipo: jsonb("colores_equipo").$type<Record<string, string>>().notNull().default({}),
   /** 0058 — Dirección de la oficina: la ubicación de las reuniones formales. */
   direccionOficina: text("direccion_oficina").notNull().default(""),
   /** 0059 — Si ya se cargaron las plantillas de tareas de fábrica. */
