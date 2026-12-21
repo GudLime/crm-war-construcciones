@@ -605,7 +605,7 @@
       "breakpoints": true
     },
     {
-      "idx": 86,
+      "idx": 100,
       "version": "7",
       "when": 1795561660000,
       "tag": "war_0014_zona_buenos_aires",
@@ -703,7 +703,7 @@
       "breakpoints": true
     },
     {
-      "idx": 86,
+      "idx": 100,
       "version": "7",
       "when": 1795712800000,
       "tag": "0086_colores_equipo_y_respuestas_por_edificio",
