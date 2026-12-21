@@ -148,6 +148,8 @@ export type TarjetaAsignacion = {
   telefono: string | null;
   /** El último mensaje del cliente, en una línea. */
   ultimoMensaje: string | null;
+  /** v19 — El chat del contacto, para leer el ida y vuelta desde la tarjeta. */
+  conversationId: string | null;
   creadaAt: string;
   /** Minutos desde que entró. */
   esperaMin: number;

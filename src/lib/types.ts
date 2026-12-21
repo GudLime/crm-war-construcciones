@@ -55,6 +55,11 @@ export type ConversationDto = {
    */
   composer: { media: boolean; structured: boolean; quoteReply: boolean };
   preview: string | null;
+  /**
+   * v19 — La IA derivó el chat y todavía no le contestó ninguna persona: el
+   * globito de la lista dice DERIVADO en lugar del número.
+   */
+  derivadoPendiente?: boolean;
   /** v12 — Archivada a mano: sale de la Bandeja hasta que el contacto vuelva a escribir. */
   archivada?: boolean;
   /** 018: el anuncio que abrió la conversación, para la marca de la lista. */
@@ -98,6 +103,8 @@ export type MessageMediaDto = {
   fileSize: number | null;
   caption: string | null;
   fetchStatus: "available" | "pending" | "failed";
+  /** v19 — Solo en el cliente: la vista previa local de un adjunto que todavía sube. */
+  previewUrl?: string;
   /** location {latitude, longitude, name?, address?} / contacts (subset). */
   payload: unknown;
 };

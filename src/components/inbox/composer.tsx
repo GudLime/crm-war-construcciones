@@ -19,7 +19,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import type { ConversationDto, MessageDto, TemplateDto } from "@/lib/types";
+import type { ConversationDto, MessageDto, MessageMediaDto, TemplateDto } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CHANNEL_LABEL } from "@/lib/channels";
 import {
@@ -47,9 +47,36 @@ import {
   type RespuestaRapida,
 } from "@/lib/respuestas-rapidas";
 
+/** v19 — Lo que la Bandeja necesita para subir un adjunto con su burbuja y su progreso. */
+export type EnvioDeAdjunto = (
+  item: {
+    armar: () => Promise<FormData>;
+    vista: {
+      kind: MessageMediaDto["kind"];
+      mimeType: string | null;
+      fileName: string | null;
+      fileSize: number | null;
+      previewUrl?: string;
+    };
+    pie: string | null;
+  },
+  onProgreso: (fraccion: number) => void,
+  omitir?: () => string | null
+) => Promise<string | null>;
+
+/** El tipo de burbuja de un adjunto según su MIME. */
+function tipoDeAdjunto(mime: string | null | undefined): MessageMediaDto["kind"] {
+  if (!mime) return "document";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return "document";
+}
+
 export function Composer({
   conversation,
   onSend,
+  onSendMedia,
   onSent,
   replyTo = null,
   onReplyChange,
@@ -58,6 +85,11 @@ export function Composer({
 }: {
   conversation: ConversationDto;
   onSend: (text: string, replyTo: MessageDto | null) => Promise<string | null>;
+  /**
+   * v19 — Subir un adjunto: sale de la barra al tocar enviar, aparece en el
+   * hilo con el relojito y el botón muestra el anillo de progreso.
+   */
+  onSendMedia: EnvioDeAdjunto;
   onSent: () => void;
   /** 039: el mensaje al que se está respondiendo citando, si hay. */
   replyTo?: MessageDto | null;
@@ -74,6 +106,8 @@ export function Composer({
   // 051 — Lo que quedó escrito en esta conversación vuelve al regresar a ella.
   const [text, setText] = useState(() => leerBorrador("responder", conversation.id));
   const [sending, setSending] = useState(false);
+  /** v19 — De 0 a 1 mientras sube un adjunto (el anillo del botón); null sin subida. */
+  const [progreso, setProgreso] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<TemplateDto[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -389,57 +423,92 @@ export function Composer({
     if (mediaSending.current) return;
     mediaSending.current = true;
     setSending(true);
+    setProgreso(0);
     const texto = text.trim();
-    let pieUsado = false;
-    const pendientes = [...adjuntosRapidos];
-    let fallo: string | null = null;
+    const pie = texto && texto.length <= 1024 ? texto : null;
+    const cita = replyTo;
     // Un adjunto elegido a mano sale primero, con el pie.
     const manual = file;
-    const lista: (File | { respuestaId: string; adjunto: AdjuntoRespuesta })[] = manual ? [manual, ...pendientes] : pendientes;
-    let enviados = 0;
-    for (const item of lista) {
-      let archivo: File;
-      if (item instanceof File) archivo = item;
-      else {
-        const r = await fetch(`/api/quick-replies/${item.respuestaId}/adjuntos/${item.adjunto.id}`).catch(() => null);
-        if (!r?.ok) {
-          fallo = `No se pudo leer ${item.adjunto.nombre}`;
-          break;
-        }
-        archivo = new File([await r.blob()], item.adjunto.nombre, { type: item.adjunto.mime });
-      }
-      const form = new FormData();
-      form.set("file", archivo);
-      if (!pieUsado && texto && texto.length <= 1024) {
-        form.set("caption", texto);
-        pieUsado = true;
-      }
-      if (enviados === 0 && replyTo) form.set("replyToMessageId", replyTo.id);
-      const err = await apiSend(`/api/conversations/${conversation.id}/messages/media`, { method: "POST", body: form });
-      if (err) {
-        fallo = err;
-        break;
-      }
-      enviados++;
-    }
-    setSending(false);
-    mediaSending.current = false;
-    if (manual && enviados > 0) pickFile(null);
-    const restantes = manual ? lista.slice(Math.max(1, enviados)).filter((x) => !(x instanceof File)) : pendientes.slice(enviados);
-    setAdjuntosRapidos(restantes as { respuestaId: string; adjunto: AdjuntoRespuesta }[]);
-    if (fallo) {
-      setError(fallo);
-      if (pieUsado && enviados > 0) setText("");
-      return;
-    }
-    if (enviados > 0) onReplyChange?.(null);
-    if (pieUsado) {
+    type Item = File | { respuestaId: string; adjunto: AdjuntoRespuesta };
+    const lista: Item[] = manual ? [manual, ...adjuntosRapidos] : [...adjuntosRapidos];
+    // v19 — Todo sale de la barra ya: queda en el hilo con su relojito.
+    pickFile(null);
+    setAdjuntosRapidos([]);
+    if (pie) {
       setText("");
       if (taRef.current) taRef.current.style.height = "auto";
+    }
+    onReplyChange?.(null);
+    const total = lista.length;
+    let hechos = 0;
+    let fallo: string | null = null;
+    const locales: string[] = [];
+    const resultados = await Promise.all(
+      lista.map((item, i) => {
+        const esArchivo = item instanceof File;
+        const mime = esArchivo ? item.type : item.adjunto.mime;
+        const kind = tipoDeAdjunto(mime);
+        let previewUrl: string | undefined;
+        if (kind === "image" || kind === "video") {
+          if (esArchivo) {
+            previewUrl = URL.createObjectURL(item);
+            locales.push(previewUrl);
+          } else {
+            previewUrl = `/api/quick-replies/${item.respuestaId}/adjuntos/${item.adjunto.id}`;
+          }
+        }
+        return onSendMedia(
+          {
+            armar: async () => {
+              let archivo: File;
+              if (esArchivo) archivo = item;
+              else {
+                const r = await fetch(`/api/quick-replies/${item.respuestaId}/adjuntos/${item.adjunto.id}`).catch(() => null);
+                if (!r?.ok) throw new Error(`No se pudo leer ${item.adjunto.nombre}`);
+                archivo = new File([await r.blob()], item.adjunto.nombre, { type: item.adjunto.mime });
+              }
+              const form = new FormData();
+              form.set("file", archivo);
+              if (i === 0 && pie) form.set("caption", pie);
+              if (i === 0 && cita) form.set("replyToMessageId", cita.id);
+              return form;
+            },
+            vista: {
+              kind,
+              mimeType: mime || null,
+              fileName: esArchivo ? item.name : item.adjunto.nombre,
+              fileSize: esArchivo ? item.size : null,
+              previewUrl,
+            },
+            pie: i === 0 ? pie : null,
+          },
+          (fraccion) => setProgreso((hechos + fraccion) / total),
+          // Si uno falla, los que siguen no salen (vuelven a la barra).
+          () => (fallo ? "No se envió: falló un adjunto anterior." : null)
+        ).then((err) => {
+          if (err) fallo ??= err;
+          else hechos++;
+          return err;
+        });
+      })
+    );
+    setTimeout(() => locales.forEach((u) => URL.revokeObjectURL(u)), 5000);
+    setSending(false);
+    setProgreso(null);
+    mediaSending.current = false;
+    // Lo que no salió vuelve a la barra para reintentar.
+    const noSalieron = lista.filter((_, i) => resultados[i] !== null);
+    if (noSalieron.length) {
+      const archivo = noSalieron.find((x): x is File => x instanceof File);
+      if (archivo) pickFile(archivo);
+      setAdjuntosRapidos(noSalieron.filter((x): x is { respuestaId: string; adjunto: AdjuntoRespuesta } => !(x instanceof File)));
+      if (pie && resultados[0] !== null) setText((actual) => (actual ? actual : pie));
+      if (cita && resultados[0] !== null) onReplyChange?.(cita);
+      setError(fallo);
       onSent();
       return;
     }
-    if (texto) {
+    if (texto && !pie) {
       setText("");
       if (taRef.current) taRef.current.style.height = "auto";
       const err = await onSend(texto, null);
@@ -460,33 +529,11 @@ export function Composer({
     }
 
     if (file) {
-      // El adjunto sí espera: sube el archivo y no tiene sentido encolar otro
-      // mientras tanto.
-      if (mediaSending.current) return;
-      mediaSending.current = true;
+      // v19 — El adjunto sale de la barra al tocar enviar y sube con su
+      // anillo de progreso (mismo camino que los de una respuesta rápida).
       dragDepth.current = 0;
       setDragging(false);
-      setSending(true);
-      const form = new FormData();
-      form.set("file", file);
-      const caption = text.trim();
-      if (caption) form.set("caption", caption);
-      if (replyTo) form.set("replyToMessageId", replyTo.id);
-      const err = await apiSend(
-        `/api/conversations/${conversation.id}/messages/media`,
-        { method: "POST", body: form }
-      );
-      setSending(false);
-      mediaSending.current = false;
-      if (err) {
-        setError(err);
-        return;
-      }
-      pickFile(null);
-      setText("");
-      if (taRef.current) taRef.current.style.height = "auto";
-      onReplyChange?.(null);
-      onSent();
+      await enviarAdjuntosRapidos();
       return;
     }
 
@@ -721,7 +768,9 @@ export function Composer({
 
   const canSubmit = file !== null || text.trim().length > 0 || adjuntosRapidos.length > 0;
   // 044 — Con la caja vacía el botón graba, como en WhatsApp.
-  const puedeGrabar = conversation.composer.media && !file && !text.trim() && adjuntosRapidos.length === 0;
+  // v19 — Mientras sube un adjunto se ve el botón de enviar con su anillo.
+  const puedeGrabar =
+    conversation.composer.media && !file && !text.trim() && adjuntosRapidos.length === 0 && progreso === null;
 
   const soloPersona = !conversation.windowOpen && Boolean(human?.open);
 
@@ -970,13 +1019,16 @@ export function Composer({
           <button
             onClick={() => void submit()}
             disabled={sending || !canSubmit}
-            aria-label="Enviar"
+            aria-label={progreso !== null ? `Enviando adjunto, ${Math.round(progreso * 100)} %` : "Enviar"}
             className={cn(
-              "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-enviar text-enviar-texto shadow-sm transition-[opacity,transform] hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              (sending || !canSubmit) && "opacity-40"
+              "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-sm transition-[opacity,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              progreso !== null
+                ? "bg-muted text-text-3"
+                : cn("bg-enviar text-enviar-texto hover:scale-105", (sending || !canSubmit) && "opacity-40")
             )}
           >
             <Send className="h-[18px] w-[18px]" strokeWidth={1.8} />
+            {progreso !== null && <AnilloDeProgreso fraccion={progreso} />}
           </button>
         )}
       </div>
@@ -996,5 +1048,33 @@ export function Composer({
         </p>
       </div>
     </div>
+  );
+}
+
+/** v19 — El anillo que se llena alrededor del botón de enviar mientras sube un adjunto. */
+function AnilloDeProgreso({ fraccion }: { fraccion: number }) {
+  const r = 20;
+  const largo = 2 * Math.PI * r;
+  return (
+    <svg
+      aria-hidden
+      data-progreso={Math.round(fraccion * 100)}
+      viewBox="0 0 44 44"
+      className="pointer-events-none absolute inset-0 h-11 w-11 -rotate-90"
+    >
+      <circle cx="22" cy="22" r={r} fill="none" stroke="var(--border-strong)" strokeWidth="2.5" />
+      <circle
+        cx="22"
+        cy="22"
+        r={r}
+        fill="none"
+        stroke="var(--enviar, var(--brand))"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeDasharray={largo}
+        strokeDashoffset={largo * (1 - Math.max(0.03, Math.min(1, fraccion)))}
+        className="transition-[stroke-dashoffset] duration-200"
+      />
+    </svg>
   );
 }

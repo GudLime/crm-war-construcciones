@@ -101,7 +101,14 @@ export function ConversationList({
   filtros,
   admin = false,
   onAsignado,
+  limpiarFiltros: pedidoDeLimpiar = 0,
 }: {
+  /**
+   * v19 — Cambia cuando se llega a la Bandeja por un link interno (Asignaciones,
+   * Inicio, una oportunidad…): se quitan los filtros de la lista para que el
+   * chat pedido se vea, esté donde esté.
+   */
+  limpiarFiltros?: number;
   /** v7 — El admin asigna con clic derecho en un chat. */
   admin?: boolean;
   onAsignado?: () => void;
@@ -172,6 +179,28 @@ export function ConversationList({
   }, [menuFiltros]);
   const [stage, setStage] = useState<string>("all");
   const [inbox, setInbox] = useState<Channel | "all">("all");
+  useEffect(() => {
+    if (!pedidoDeLimpiar) return;
+    setSoloNoLeidas(false);
+    setSoloPorVencer(false);
+    setSoloAnuncios(false);
+    setSoloEmpresa(false);
+    setSoloArchivados(false);
+    setStage("all");
+    setInbox("all");
+    setQuery("");
+    if (inputRef.current) inputRef.current.value = "";
+    pestanaPorElegido.current = true;
+  }, [pedidoDeLimpiar]);
+  // Y la pestaña (Abiertos o Cerrados) pasa a la del chat que se abrió.
+  const pestanaPorElegido = useRef(false);
+  useEffect(() => {
+    if (!pestanaPorElegido.current || !selectedId) return;
+    const elegido = conversationsProp?.find((c) => c.id === selectedId);
+    if (!elegido) return;
+    pestanaPorElegido.current = false;
+    setFilter(elegido.oportunidad?.archivada ? "cerrados" : "abiertos");
+  }, [selectedId, conversationsProp]);
   const inputRef = useRef<HTMLInputElement>(null);
   // 055 · D3 — Alt+J / Alt+K recorren la lista en el orden que se ve (con los
   // filtros puestos) y «/» lleva al buscador. Se lee lo visible por ref: el
@@ -697,10 +726,21 @@ export function ConversationList({
                             );
                           })()}
                         </span>
-                        {unread && (
-                          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-semibold text-brand-fg">
-                            {c.unreadCount}
+                        {c.derivadoPendiente ? (
+                          // v19 — La IA lo derivó y ninguna persona contestó todavía.
+                          <span
+                            data-derivado
+                            title="La IA lo derivó: falta que conteste una persona"
+                            className="flex h-[18px] shrink-0 items-center justify-center rounded-full bg-warning px-1.5 text-[9.5px] font-bold tracking-wide text-[#2b1d00]"
+                          >
+                            DERIVADO
                           </span>
+                        ) : (
+                          unread && (
+                            <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-brand px-1.5 text-[10.5px] font-semibold text-brand-fg">
+                              {c.unreadCount}
+                            </span>
+                          )
                         )}
                       </span>
                       <span className="mt-1.5 flex items-center gap-1.5">
