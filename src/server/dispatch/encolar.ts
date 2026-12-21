@@ -1,10 +1,11 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { ESTADOS_ABIERTOS, iaAtiende } from "@/lib/ventas";
 import { programarLector } from "@/server/lector";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
 import { encolarDespacho } from "@/server/dispatch/outbox";
 import { iniciarWorker, programarTanda } from "@/server/dispatch/worker";
+import { despachoActivo } from "@/server/brains/config";
 
 /**
  * 021 — El enganche de la ingesta: un mensaje entrante real ya está en la
@@ -109,5 +110,86 @@ export async function despacharAlCerebro(
     programarTanda(notBefore);
   } catch (err) {
     console.error("[despacho] no se pudo encolar el turno:", err);
+  }
+}
+
+/** La ventana de servicio de WhatsApp: pasado esto, solo plantillas. */
+const VENTANA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Qué mensaje le debe la IA a un chat recién asignado, o null.
+ *
+ * Solo el último mensaje y solo si es del cliente (nadie contestó después),
+ * está dentro de la ventana de 24 h y no se le pasó ya al cerebro.
+ */
+export function mensajePendienteParaLaIa(
+  ultimo: { id: string; direction: "in" | "out"; createdAt: Date } | undefined,
+  yaDespachado: boolean,
+  ahora: Date = new Date()
+): string | null {
+  if (!ultimo || ultimo.direction !== "in" || yaDespachado) return null;
+  if (ahora.getTime() - ultimo.createdAt.getTime() > VENTANA_MS) return null;
+  return ultimo.id;
+}
+
+/**
+ * Cuando la asignación AUTOMÁTICA le da a la IA una oportunidad, el mensaje
+ * del cliente que quedó sin contestar se le pasa al cerebro en ese momento.
+ *
+ * Sin esto, un lead de formulario cuyo WhatsApp llegaba unos segundos antes
+ * que el formulario (la oportunidad todavía no existía, así que la IA no
+ * tenía el chat) se quedaba sin respuesta: la IA espera el próximo mensaje,
+ * y el lead no vuelve a escribir. La asignación a mano sigue esperando el
+ * próximo mensaje (v14).
+ *
+ * Pasa por `despacharAlCerebro`, con todos sus cortes (chat pausado,
+ * traspasado, de prueba, agente apagado). Nunca lanza.
+ */
+export async function despacharPendienteALaIa(organizationId: string, contactId: string): Promise<void> {
+  try {
+    if (!despachoActivo()) return;
+    const db = getDb();
+    const [conv] = await db
+      .select({ id: schema.conversation.id })
+      .from(schema.conversation)
+      .where(
+        and(
+          eq(schema.conversation.organizationId, organizationId),
+          eq(schema.conversation.contactId, contactId),
+          eq(schema.conversation.isTest, false)
+        )
+      )
+      .orderBy(desc(schema.conversation.lastMessageAt))
+      .limit(1);
+    if (!conv) return;
+    const [ultimo] = await db
+      .select({
+        id: schema.message.id,
+        direction: schema.message.direction,
+        createdAt: schema.message.createdAt,
+      })
+      .from(schema.message)
+      .where(
+        and(eq(schema.message.organizationId, organizationId), eq(schema.message.conversationId, conv.id))
+      )
+      .orderBy(desc(schema.message.createdAt))
+      .limit(1);
+    if (!ultimo) return;
+    // Si ya se le pasó (la IA tenía el chat cuando entró), no se repite.
+    const [previo] = await db
+      .select({ id: schema.dispatch.id })
+      .from(schema.dispatch)
+      .where(
+        and(
+          eq(schema.dispatch.conversationId, conv.id),
+          sql`${schema.dispatch.messageIds} @> ${JSON.stringify([ultimo.id])}::jsonb`
+        )
+      )
+      .limit(1);
+    const pendiente = mensajePendienteParaLaIa(ultimo, Boolean(previo));
+    if (!pendiente) return;
+    await despacharAlCerebro(conv.id, organizationId, pendiente);
+  } catch (err) {
+    console.error("[despacho] no se pudo pasar el pendiente a la IA:", err);
   }
 }
