@@ -1121,14 +1121,24 @@ function PanelOportunidad({
           >
             <Maximize2 className="size-3.5" /> Abrir {enFrase(voc.singular)}
           </Link>
-          {o.contactId && (
-            <Link
-              href={`/inbox?contact=${o.contactId}`}
-              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-brand text-sm font-semibold text-brand-fg hover:bg-brand-hover"
-            >
-              <WhatsAppLogo /> Ir al chat
-            </Link>
-          )}
+          {o.contactId &&
+            (o.conChat === false ? (
+              // v19 — Sin chat todavía: el botón se ve, gris y sin acción.
+              <span
+                aria-disabled="true"
+                title="Todavía no hay conversación por WhatsApp"
+                className="inline-flex h-9 flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-full bg-muted text-sm font-semibold text-text-4"
+              >
+                <WhatsAppLogo /> Ir al chat
+              </span>
+            ) : (
+              <Link
+                href={`/inbox?contact=${o.contactId}`}
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-brand text-sm font-semibold text-brand-fg hover:bg-brand-hover"
+              >
+                <WhatsAppLogo /> Ir al chat
+              </Link>
+            ))}
         </div>
       }
     >

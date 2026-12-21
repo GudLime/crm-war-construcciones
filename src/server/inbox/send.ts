@@ -442,7 +442,13 @@ async function persistOutbound(input: {
 
   await db
     .update(schema.conversation)
-    .set({ lastMessageAt: new Date(), updatedAt: new Date() })
+    .set({
+      lastMessageAt: new Date(),
+      updatedAt: new Date(),
+      // v19 — Si la IA contestó, el chat queda leído (igual que cuando
+      // contesta una persona desde el teléfono): sin globito ni contador.
+      ...(input.origin === "ai" && input.status !== "failed" ? { unreadCount: 0 } : {}),
+    })
     .where(eq(schema.conversation.id, input.conversationId));
 
   publish(input.organizationId, {

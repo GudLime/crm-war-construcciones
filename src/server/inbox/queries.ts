@@ -60,6 +60,20 @@ export async function listConversations(
     order by m.created_at desc
     limit 1
   )`;
+  // v19 — Derivado por la IA (no por una respuesta desde el teléfono) y sin
+  // ninguna respuesta de una persona desde la derivación.
+  const derivadoSql = sql<boolean>`(
+    ${schema.conversation.handoffAt} is not null
+    and coalesce(${schema.conversation.handoffReason}, '') <> 'manual_reply'
+    and not exists (
+      select 1 from message m
+      where m.organization_id = ${schema.conversation.organizationId}
+        and m.conversation_id = ${schema.conversation.id}
+        and m.direction = 'out'
+        and m.origin <> 'ai'
+        and m.created_at >= ${schema.conversation.handoffAt}
+    )
+  )`;
   const stageSql = sql<string | null>`(
     select s.name from lead l
     join pipeline_stage s on s.id = l.stage_id
@@ -116,6 +130,7 @@ export async function listConversations(
       conversation: schema.conversation,
       contact: schema.contact,
       preview: previewSql,
+      derivado: derivadoSql,
       responsables: responsablesSql,
       stageName: stageSql,
       anuncio: anuncioDeLista,
@@ -151,7 +166,8 @@ export async function listConversations(
       aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt, (r.contact.tiposContacto ?? []).includes("comprador")),
       r.responsables?.principal
         ? { principal: r.responsables.principal, secundarios: r.responsables.secundarios ?? [] }
-        : null
+        : null,
+      Boolean(r.derivado)
     )
   );
 }
@@ -218,7 +234,8 @@ export function serializeConversation(
   stageName: string | null = null,
   anuncio: ConversationDto["anuncio"] = null,
   oportunidad: ConversationDto["oportunidad"] = null,
-  responsables: ConversationDto["responsables"] = null
+  responsables: ConversationDto["responsables"] = null,
+  derivadoPendiente = false
 ): ConversationDto {
   const caps = capabilitiesFor(c.channel);
   // 024: la extensión humana solo existe en los canales que la declaran.
@@ -263,6 +280,7 @@ export function serializeConversation(
       quoteReply: caps.quoteReplies,
     },
     preview,
+    derivadoPendiente,
     anuncio,
     archivada: Boolean(c.archivadaAt),
   };

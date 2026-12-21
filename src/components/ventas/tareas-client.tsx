@@ -226,6 +226,8 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
   const [responsables, setResponsables] = useState<string[]>([]);
   /** v13 — Filtro por origen de la oportunidad («sin» = sin origen). */
   const [origenes, setOrigenes] = useState<string[]>([]);
+  /** v19 — Filtro por tipo de tarea (llamada, WhatsApp, visita, reunión…). */
+  const [tipos, setTipos] = useState<string[]>([]);
   /** Un admin ve las de todos y elige el responsable; un operador, solo lo suyo. */
   const [admin, setAdmin] = useState(false);
   /** Las visitas de otra persona se ven pero no se cambian. */
@@ -402,11 +404,14 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
     (t) =>
       (!responsables.length || responsables.includes(t.responsableId ?? SIN)) &&
       (!origenes.length || origenes.includes(t.origen ?? SIN)) &&
+      (!tipos.length || tipos.includes(t.tipo)) &&
       (!temporal || cumpleTemporal(t, temporal))
   );
   const origenesDeLasTareas = [...new Set(filas.map((t) => t.origen ?? SIN))].sort((a, b) =>
     a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, "es")
   );
+  // v19 — Los tipos que aparecen en la lista, en el orden de siempre.
+  const tiposDeLasTareas = TIPOS_TAREA.filter((o) => filas.some((t) => t.tipo === o.value) || tipos.includes(o.value));
   const visibles = filtro === "todas" ? deResponsable : deResponsable.filter((t) => t.estado === filtro);
   const grupos: Grupo[] = agrupar
     ? agruparTareas(visibles, ahora)
@@ -622,6 +627,26 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
                 );
               })}
             </span>
+          </div>
+        )}
+        {tiposDeLasTareas.length > 1 && (
+          // v19 — Filtrar por el tipo de tarea.
+          <div className="ml-1 border-l border-border pl-3">
+            <Select
+              multiple
+              values={tipos}
+              onValuesChange={setTipos}
+              placeholder="Cualquier tipo"
+              aria-label="Filtrar por tipo de tarea"
+              iconoDe={(valor) => (valor ? <IconoTipo tipo={valor} /> : null)}
+              className="h-8 min-w-[150px] text-[13px]"
+            >
+              {tiposDeLasTareas.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
           </div>
         )}
         {origenesDeLasTareas.length > 0 && (

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, GripVertical, Zap } from "lucide-react";
+import { ArrowUpDown, ChevronDown, GripVertical, MessagesSquare, Zap } from "lucide-react";
+import type { MessageDto } from "@/lib/types";
 import {
   accionDeTecla,
   agruparPorSugerencia,
@@ -82,9 +83,13 @@ function Tarjeta({
   onDragEnd: () => void;
 }) {
   const tono = tonoEspera(t.esperaMin);
+  // v19 — El ida y vuelta del chat, desplegado dentro de la tarjeta.
+  const [verChat, setVerChat] = useState(false);
+  // Sobre el chat se lee (scroll, selección): la tarjeta no se arrastra.
+  const [sobreChat, setSobreChat] = useState(false);
   return (
     <article
-      draggable
+      draggable={!sobreChat}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onClick={onClick}
@@ -114,12 +119,101 @@ function Tarjeta({
         {t.origen && <span>{t.origen}</span>}
         {t.ambientes.length > 0 && <span>· {t.ambientes.join(", ")} amb.</span>}
       </div>
-      {t.ultimoMensaje && <p className="mt-1.5 truncate text-[12.5px] text-text-2">“{t.ultimoMensaje}”</p>}
+      {t.ultimoMensaje && !verChat && <p className="mt-1.5 truncate text-[12.5px] text-text-2">“{t.ultimoMensaje}”</p>}
+      {verChat && t.conversationId && (
+        <div onMouseEnter={() => setSobreChat(true)} onMouseLeave={() => setSobreChat(false)}>
+          <ChatDesplegado conversationId={t.conversationId} />
+        </div>
+      )}
       <div className="mt-2 flex items-center justify-between gap-2">
-        <span className={cn("text-[11.5px] tabular-nums", TONO_ESPERA[tono])}>{textoEspera(t.esperaMin)}</span>
+        <span className="flex items-center gap-2">
+          <span className={cn("text-[11.5px] tabular-nums", TONO_ESPERA[tono])}>{textoEspera(t.esperaMin)}</span>
+          {t.conversationId && (
+            <button
+              type="button"
+              draggable={false}
+              onClick={(e) => {
+                e.stopPropagation();
+                setVerChat((v) => !v);
+                setSobreChat(false);
+              }}
+              aria-expanded={verChat}
+              className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11.5px] font-medium text-brand-ink hover:bg-brand-tint"
+            >
+              <MessagesSquare className="size-3.5" aria-hidden />
+              {verChat ? "Ocultar chat" : "Ver chat"}
+              <ChevronDown className={cn("size-3 transition-transform", verChat && "rotate-180")} aria-hidden />
+            </button>
+          )}
+        </span>
         {pie}
       </div>
     </article>
+  );
+}
+
+/**
+ * v19 — Los mensajes del chat, para leerlos sin salir de Asignaciones. Se
+ * piden recién al desplegar (son muchas tarjetas) y arranca abajo, en lo último.
+ */
+function ChatDesplegado({ conversationId }: { conversationId: string }) {
+  const [mensajes, setMensajes] = useState<MessageDto[] | null>(null);
+  const [error, setError] = useState(false);
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    void fetch(`/api/conversations/${conversationId}/messages`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ messages: MessageDto[] }>) : null))
+      .then((d) => {
+        if (!vivo) return;
+        if (d) setMensajes(d.messages);
+        else setError(true);
+      })
+      .catch(() => vivo && setError(true));
+    return () => {
+      vivo = false;
+    };
+  }, [conversationId]);
+  useEffect(() => {
+    if (mensajes && caja.current) caja.current.scrollTop = caja.current.scrollHeight;
+  }, [mensajes]);
+  return (
+    <div
+      ref={caja}
+      data-chat-desplegado
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      className="mt-2 max-h-72 cursor-auto select-text space-y-1.5 overflow-y-auto rounded-lg bg-muted/60 p-2"
+    >
+      {error ? (
+        <p className="text-[12px] text-text-3">No se pudo cargar el chat.</p>
+      ) : mensajes === null ? (
+        <p className="text-[12px] text-text-3">Cargando…</p>
+      ) : mensajes.length === 0 ? (
+        <p className="text-[12px] text-text-3">Todavía no hay mensajes.</p>
+      ) : (
+        mensajes.map((m) => {
+          const sale = m.direction === "out";
+          const texto = m.text?.trim() || m.media?.caption || (m.media ? `[${m.media.kind === "image" ? "Imagen" : m.media.kind === "video" ? "Video" : m.media.kind === "audio" ? "Audio" : "Archivo"}]` : `[${m.type}]`);
+          return (
+            <div key={m.id} className={cn("flex", sale ? "justify-end" : "justify-start")}>
+              <div
+                className={cn(
+                  "max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-2.5 py-1.5 text-[12.5px] leading-snug",
+                  sale ? "rounded-tr-sm bg-brand-tint text-foreground" : "rounded-tl-sm bg-card text-foreground shadow-sm"
+                )}
+              >
+                {texto}
+                <span className="mt-0.5 block text-right text-[10px] text-text-3">
+                  {sale && m.aiGenerated ? "IA · " : ""}
+                  {new Date(m.createdAt).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
   );
 }
 

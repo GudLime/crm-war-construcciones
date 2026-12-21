@@ -558,14 +558,24 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
                 </dl>
               </div>
             </div>
-            {enChat && (
-              <Link
-                href={enChat}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover"
-              >
-                <WhatsAppLogo /> Ir al chat
-              </Link>
-            )}
+            {enChat &&
+              (conversacion ? (
+                <Link
+                  href={enChat}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover"
+                >
+                  <WhatsAppLogo /> Ir al chat
+                </Link>
+              ) : (
+                // v19 — Sin chat todavía: gris y sin acción.
+                <span
+                  aria-disabled="true"
+                  title="Todavía no hay conversación por WhatsApp"
+                  className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-full bg-muted px-4 text-sm font-semibold text-text-4"
+                >
+                  <WhatsAppLogo /> Ir al chat
+                </span>
+              ))}
           </div>
 
           <BarraDeAvance estado={op.estado} motivo={op.motivoCierre} onCambiar={cambiarEstado} />
