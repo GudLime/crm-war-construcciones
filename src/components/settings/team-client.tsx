@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
-import { ContactAvatar } from "@/components/avatar";
+import { CirculoPersona } from "@/components/circulo-persona";
+import { colorDePersona, PALETA_EQUIPO } from "@/lib/colores-equipo";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +13,8 @@ import { Label } from "@/components/ui/label";
 
 type Member = {
   id: string;
+  /** v18 — Para su color. */
+  userId: string;
   role: string;
   name: string;
   email: string;
@@ -26,12 +30,33 @@ export function TeamClient() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // v18 — El color de cada uno (y del agente) para su ícono.
+  const [colores, setColores] = useState<Record<string, string>>({});
+  const [agente, setAgente] = useState("Agente");
   const refetch = useCallback(async () => {
-    const res = await fetch("/api/settings/team").catch(() => null);
+    const [res, eq] = await Promise.all([
+      fetch("/api/settings/team").catch(() => null),
+      fetch("/api/equipo").catch(() => null),
+    ]);
+    if (eq?.ok) {
+      const d = (await eq.json()) as { colores?: Record<string, string>; agente?: string };
+      setColores(d.colores ?? {});
+      if (d.agente) setAgente(d.agente);
+    }
     if (!res?.ok) return;
     const data = (await res.json()) as { members: Member[] };
     setMembers(data.members);
   }, []);
+  async function elegirColor(id: string, color: string) {
+    setColores((c) => ({ ...c, [id]: color }));
+    const res = await fetch("/api/equipo", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id, color }),
+    }).catch(() => null);
+    if (res?.ok) setColores(((await res.json()) as { colores: Record<string, string> }).colores);
+    else setError("No se pudo guardar el color.");
+  }
 
   useEffect(() => {
     void refetch();
@@ -146,19 +171,53 @@ export function TeamClient() {
         {members.map((m) => (
           <div
             key={m.id}
-            className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3"
+            className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3"
           >
-            <ContactAvatar name={m.name} seed={m.id} size="sm" />
+            <CirculoPersona nombre={m.name} color={colorDePersona(m.userId, colores)} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{m.name}</p>
               <p className="text-xs text-muted-foreground">{m.email}</p>
             </div>
+            <ElegirColor valor={colorDePersona(m.userId, colores)} onElegir={(c) => void elegirColor(m.userId, c)} nombre={m.name} />
             <Badge variant={m.role === "owner" ? "default" : "secondary"}>
               {m.role === "owner" ? "Propietario" : "Miembro"}
             </Badge>
           </div>
         ))}
+        {/* v18 — El agente (IA) también tiene su color. */}
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3">
+          <CirculoPersona nombre={agente} color={colorDePersona("ia", colores)} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{agente}</p>
+            <p className="text-xs text-muted-foreground">Agente de IA</p>
+          </div>
+          <ElegirColor valor={colorDePersona("ia", colores)} onElegir={(c) => void elegirColor("ia", c)} nombre={agente} />
+          <Badge variant="secondary">IA</Badge>
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** v18 — La paleta para el color de una persona del equipo. */
+function ElegirColor({ valor, onElegir, nombre }: { valor: string; onElegir: (c: string) => void; nombre: string }) {
+  return (
+    <div role="radiogroup" aria-label={`Color de ${nombre}`} className="flex flex-wrap gap-1">
+      {PALETA_EQUIPO.map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={valor.toLowerCase() === c}
+          aria-label={c}
+          onClick={() => onElegir(c)}
+          className={cn(
+            "size-5 rounded-full border-2 border-card transition hover:scale-110",
+            valor.toLowerCase() === c && "ring-2 ring-foreground ring-offset-1"
+          )}
+          style={{ background: c }}
+        />
+      ))}
     </div>
   );
 }

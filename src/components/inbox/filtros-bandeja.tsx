@@ -1,6 +1,7 @@
 "use client";
 
-import { Sparkles, Users } from "lucide-react";
+import { Bot, Sparkles, Users } from "lucide-react";
+import { colorDePersona } from "@/lib/colores-equipo";
 import { useVocabulario } from "@/components/vocabulario";
 import { colorDeEtapa } from "@/lib/colores-etapa";
 import { cn } from "@/lib/utils";
@@ -62,12 +63,17 @@ export function BarraFiltrosBandeja({
   equipo,
   yo,
   admin,
+  colores = {},
+  agente = "Agente",
 }: {
   filtros: FiltrosBandeja;
   onChange: (f: FiltrosBandeja) => void;
   equipo: readonly { userId: string; nombre: string }[];
   yo: string | null;
   admin: boolean;
+  /** v18 — El color de cada uno y el nombre del agente. */
+  colores?: Readonly<Record<string, string>>;
+  agente?: string;
 }) {
   const voc = useVocabulario();
   const r = filtros.responsables;
@@ -81,8 +87,10 @@ export function BarraFiltrosBandeja({
         : [...filtros.etapasOcultas, e],
     });
   const personas = [
-    ...equipo.map((m) => ({ id: m.userId === yo ? "yo" : m.userId, nombre: m.nombre })),
-    { id: "sin", nombre: "Sin asignar" },
+    ...equipo.map((m) => ({ id: m.userId === yo ? "yo" : m.userId, nombre: m.nombre, color: colorDePersona(m.userId, colores) })),
+    // v18 — El agente: los chats que maneja la IA.
+    { id: "ia", nombre: agente, color: colorDePersona("ia", colores) },
+    { id: "sin", nombre: "Sin asignar", color: "" },
   ];
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -99,15 +107,14 @@ export function BarraFiltrosBandeja({
                 title={m.nombre}
                 onClick={() => alternarPersona(m.id)}
                 className={cn(
-                  "relative grid size-7 place-items-center rounded-full border-2 border-card transition hover:z-10 hover:-translate-y-0.5",
-                  m.id === "sin"
-                    ? "border-[1.5px] border-dashed border-border-strong bg-card text-text-3"
-                    : "bg-brand-soft text-[10.5px] font-bold text-brand-ink",
+                  "relative grid size-7 place-items-center rounded-full border-2 border-card text-[10.5px] font-bold text-white transition hover:z-10 hover:-translate-y-0.5",
+                  m.id === "sin" && "border-[1.5px] border-dashed border-border-strong bg-card text-text-3",
                   on && "z-10 ring-2 ring-brand",
                   r.length > 0 && !on && "opacity-40"
                 )}
+                style={m.color ? { background: m.color } : undefined}
               >
-                {m.id === "sin" ? <Users className="size-3.5" /> : iniciales(m.nombre)}
+                {m.id === "sin" ? <Users className="size-3.5" /> : m.id === "ia" ? <Bot className="size-3.5" /> : iniciales(m.nombre)}
               </button>
             );
           })}

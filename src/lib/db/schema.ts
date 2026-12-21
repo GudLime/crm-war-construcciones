@@ -1462,6 +1462,8 @@ export const quickReply = pgTable(
     atajo: text("atajo").notNull(),
     /** Hasta 4 096 caracteres (el tope de WhatsApp). Admite `{nombre}`. */
     texto: text("texto").notNull(),
+    /** 0086 — v18: los edificios a los que corresponde (vacío = General). */
+    edificioIds: text("edificio_ids").array().notNull().default(sql`'{}'::text[]`),
     /** 0067 — Fotos y videos que salen con la respuesta (el archivo vive en medios). */
     adjuntos: jsonb("adjuntos").$type<{ id: string; nombre: string; mime: string; bytes: number }[]>().notNull().default([]),
     /** 0073 — v7: el agente la puede mandar armada (toggle). */

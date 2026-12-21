@@ -27,13 +27,13 @@ import type { DepartamentoDto, EdificioDto, OportunidadDto } from "@/server/vent
 import {
   Acciones,
   Campo,
-  Ficha,
   Pagina,
   grilla,
   mensajeDe,
   useMoneda,
 } from "./ui";
 import { Select } from "@/components/ui/select";
+import { Ventana } from "@/components/ui/ventana";
 
 /** Minúsculas y sin acentos, para buscar «Olazábal» con «olazabal». */
 function normalizarBusqueda(s: string): string {
@@ -326,6 +326,16 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
     void cargar();
   }
 
+  /** v18 — Cerrar sin guardar: si se vino desde la página de la oportunidad, se vuelve ahí. */
+  function cancelar() {
+    setAbierto(false);
+    setEditando(null);
+    if (volverA.current) {
+      router.push(volverA.current);
+      volverA.current = null;
+    }
+  }
+
   async function eliminar() {
     if (!editando || !window.confirm(`¿Borrar esta ${singular}?`)) return;
     const res = await fetch(`/api/oportunidades/${editando}`, { method: "DELETE" }).catch(() => null);
@@ -369,8 +379,13 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
         </div>
       }
     >
+      {/* v18 — Crear y editar, en una ventana (no expandida arriba de la lista). */}
       {abierto && (
-        <Ficha titulo={editando ? `Editar ${singular}` : `Nueva ${singular}`}>
+        <Ventana
+          titulo={editando ? `Editar ${singular}` : `Nueva ${singular}`}
+          onCerrar={cancelar}
+          className="sm:max-w-3xl"
+        >
           <form onSubmit={guardar} className={grilla}>
             <Campo label="Nombre">
               <Input
@@ -513,7 +528,7 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
               <Button type="submit" size="sm">
                 Guardar
               </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setAbierto(false)}>
+              <Button type="button" size="sm" variant="ghost" onClick={cancelar}>
                 Cancelar
               </Button>
               {editando && (
@@ -523,7 +538,7 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
               )}
             </Acciones>
           </form>
-        </Ficha>
+        </Ventana>
       )}
 
       {enSalon ? (

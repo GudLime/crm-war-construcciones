@@ -603,6 +603,13 @@
       "when": 1795702000000,
       "tag": "0085_nombre_de_oportunidad_del_contacto",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795712800000,
+      "tag": "0086_colores_equipo_y_respuestas_por_edificio",
+      "breakpoints": true
     }
   ]
 }

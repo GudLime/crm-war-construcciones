@@ -36,7 +36,7 @@ import type { PreferenciasDeLista } from "./oportunidades-vistas";
  */
 
 type Opcion = { value: string; label: string };
-export type Miembro = { userId: string; nombre: string };
+export type Miembro = { userId: string; nombre: string; /** v18 */ color?: string };
 
 type Booleana = "paraCerrar" | "sinPrimerContacto";
 type Propiedad = "edificios" | "origenes" | "estados" | "unidades" | "tipos" | Booleana;
@@ -478,10 +478,13 @@ export function BarraDeFiltros({
                   title={m.nombre}
                   onClick={() => alternarResponsable(id)}
                   className={cn(
-                    "relative grid size-7 place-items-center rounded-full border-2 border-card bg-brand-soft text-[10.5px] font-bold text-brand-ink transition hover:z-10 hover:-translate-y-0.5",
+                    "relative grid size-7 place-items-center rounded-full border-2 border-card text-[10.5px] font-bold transition hover:z-10 hover:-translate-y-0.5",
+                    m.color ? "text-white" : "bg-brand-soft text-brand-ink",
                     on && "z-10 ring-2 ring-brand",
                     responsables.length > 0 && !on && "opacity-40"
                   )}
+                  // v18 — Su color (Configuración → Equipo).
+                  style={m.color ? { background: m.color } : undefined}
                 >
                   {iniciales(m.nombre)}
                 </button>

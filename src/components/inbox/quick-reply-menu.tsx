@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import Link from "next/link";
 import type { RespuestaRapida } from "@/lib/respuestas-rapidas";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
  */
 export function QuickReplyMenu({
   opciones,
+  grupos = [],
   activa,
   vacio,
   puedeEditar,
@@ -22,6 +23,8 @@ export function QuickReplyMenu({
   onActiva,
 }: {
   opciones: RespuestaRapida[];
+  /** v18 — Títulos de grupo («De este edificio», «Generales», «De otros edificios») antes de un índice. */
+  grupos?: readonly { indice: number; titulo: string }[];
   activa: number;
   /** No hay ninguna respuesta en la organización (no solo en el filtro). */
   vacio: boolean;
@@ -69,8 +72,13 @@ export function QuickReplyMenu({
           className="max-h-[min(280px,44dvh)] overflow-y-auto py-1"
         >
           {opciones.map((r, i) => (
+            <Fragment key={r.id}>
+            {grupos.find((g) => g.indice === i) && (
+              <li role="presentation" className="px-3 pb-1 pt-2 font-mono text-[10px] uppercase tracking-[0.08em] text-text-3">
+                {grupos.find((g) => g.indice === i)!.titulo}
+              </li>
+            )}
             <li
-              key={r.id}
               role="option"
               aria-selected={i === activa}
               data-indice={i}
@@ -94,6 +102,7 @@ export function QuickReplyMenu({
               </span>
               <span className="line-clamp-2 text-[13px] text-text-2">{r.texto}</span>
             </li>
+            </Fragment>
           ))}
         </ul>
       )}

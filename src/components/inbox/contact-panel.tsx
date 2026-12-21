@@ -51,6 +51,8 @@ export function ContactPanel({
   onPatchConversation: (patch: {
     aiEnabled?: boolean;
     reactivate?: boolean;
+    /** v18 — El interruptor asigna o desasigna al agente. */
+    iaAsignada?: boolean;
   }) => Promise<void>;
   /** 026 — Ausente = quien mira no puede eliminar: no se le ofrece. */
   onDeleteConversation?: (alsoContact: boolean) => Promise<string | null>;
@@ -78,6 +80,12 @@ export function ContactPanel({
   // (por despacho o por /api/bot/*) respeta este flag, así que el toggle opera
   // siempre — `externalActive` solo matiza el texto.
   const aiActive = conversation.aiEnabled && !conversation.handoffAt;
+  // v18 — El interruptor muestra si el chat está asignado al agente (y sin
+  // pausa): prenderlo lo asigna, apagarlo lo saca. Un contacto de la empresa
+  // nunca va a la IA.
+  const asignadoIa = conversation.responsables?.principal === "ia";
+  const deLaEmpresa = Boolean(conversation.contact.deLaEmpresa);
+  const iaPrendida = asignadoIa && aiActive && !deLaEmpresa;
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
   // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
@@ -207,23 +215,26 @@ export function ContactPanel({
               <div className="min-w-0">
                 <p className="text-[13px] font-medium">IA en esta conversación</p>
                 <p className="text-[11px] text-text-3">
-                  {conversation.handoffAt
-                    ? "En pausa · atención humana"
-                    : !conversation.aiEnabled
-                      ? "En pausa"
-                      : externalActive
-                        ? "Respondiendo"
-                        : "Activada"}
+                  {deLaEmpresa
+                    ? "De la empresa: sin IA"
+                    : !asignadoIa
+                      ? "No está asignado al agente"
+                      : conversation.handoffAt
+                        ? "En pausa · atención humana"
+                        : !conversation.aiEnabled
+                          ? "En pausa"
+                          : externalActive
+                            ? "Respondiendo"
+                            : "Activada"}
                 </p>
               </div>
               <Switch
                 size="sm"
-                checked={aiActive}
+                checked={iaPrendida}
+                disabled={deLaEmpresa}
                 label="IA en esta conversación"
                 onCheckedChange={() => {
-                  void onPatchConversation({
-                    aiEnabled: !conversation.aiEnabled,
-                  });
+                  void onPatchConversation({ iaAsignada: !iaPrendida });
                 }}
               />
             </div>
