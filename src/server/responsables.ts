@@ -118,6 +118,14 @@ export async function aplicarResponsable(input: {
   if (userId && !ia && fila.contactId) {
     await db.update(schema.contact).set({ chatIa: false }).where(eq(schema.contact.id, fila.contactId));
   }
+  // La asignación automática a la IA: el mensaje que quedó sin contestar se le
+  // pasa ahora (un lead de formulario cuyo WhatsApp llegó antes que el lead).
+  // Importado al usarse: el despacho arrastra al lector, que vuelve a las
+  // oportunidades.
+  if (input.como === "auto" && ia && !anterior.ia && fila.contactId) {
+    const { despacharPendienteALaIa } = await import("@/server/dispatch/encolar");
+    await despacharPendienteALaIa(organizationId, fila.contactId);
+  }
   // 0078 — v10: el nuevo principal deja de ser secundario; con el agente no hay secundarios.
   if (ia || userId) {
     await db
