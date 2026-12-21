@@ -13,6 +13,7 @@ export const GET = withAdmin(async (session) => {
   const members = await db
     .select({
       id: schema.member.id,
+      userId: schema.member.userId,
       role: schema.member.role,
       createdAt: schema.member.createdAt,
       name: schema.user.name,
@@ -24,6 +25,7 @@ export const GET = withAdmin(async (session) => {
   return Response.json({
     members: members.map((m) => ({
       id: m.id,
+      userId: m.userId,
       role: m.role,
       name: m.name,
       email: m.email,

@@ -23,6 +23,9 @@ import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/at
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
 import { Select } from "@/components/ui/select";
+import { PilaResponsables } from "@/components/circulo-persona";
+import { colorDePersona } from "@/lib/colores-equipo";
+import { etiquetaTipoDeChat } from "@/lib/filtros-bandeja";
 import { BarraFiltrosBandeja, pasaEtapas, type FiltrosBandeja } from "@/components/inbox/filtros-bandeja";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
@@ -109,6 +112,9 @@ export function ConversationList({
     onChange: (f: FiltrosBandeja) => void;
     equipo: readonly { userId: string; nombre: string }[];
     yo: string | null;
+    /** v18 — El color de cada uno y el nombre del agente, para su círculo. */
+    colores?: Readonly<Record<string, string>>;
+    agente?: string;
   };
   /** Canales encendidos en esta instancia (ADR-001). */
   channels: readonly Channel[];
@@ -364,6 +370,8 @@ export function ConversationList({
             equipo={filtros.equipo}
             yo={filtros.yo}
             admin={admin}
+            colores={filtros.colores ?? {}}
+            agente={filtros.agente ?? "Agente"}
           />
         )}
       </header>
@@ -601,6 +609,20 @@ export function ConversationList({
                   >
                     <span className="relative shrink-0">
                       <ContactAvatar name={c.contact.name} seed={c.contact.id} size="lg" empresa={c.contact.deLaEmpresa} />
+                      {/* v18 — Quién lo lleva, arriba a la izquierda (el principal adelante). */}
+                      {c.responsables && (
+                        <PilaResponsables
+                          className="absolute -left-1.5 -top-1.5"
+                          personas={[c.responsables.principal, ...c.responsables.secundarios].map((id) => ({
+                            id,
+                            nombre:
+                              id === "ia"
+                                ? (filtros?.agente ?? "Agente")
+                                : (filtros?.equipo.find((m) => m.userId === id)?.nombre ?? "Alguien del equipo"),
+                            color: colorDePersona(id, filtros?.colores),
+                          }))}
+                        />
+                      )}
                       {c.windowOpen && (
                         <span className="absolute bottom-0 right-0 h-[11px] w-[11px] rounded-full border-[2.5px] border-background bg-success" />
                       )}
@@ -629,6 +651,10 @@ export function ConversationList({
                               />
                             </span>
                           ) : null}
+                          {/* v18 — El tipo: el de la oportunidad o, sin ella, el del contacto. */}
+                          {etiquetaTipoDeChat(c) && (
+                            <span className="shrink-0 text-[11px] font-medium text-text-3">{etiquetaTipoDeChat(c)}</span>
+                          )}
                           {/* v16 — Archivado (aparece al buscar). */}
                           {c.archivada && (
                             <span title="Archivado" aria-label="Archivado" className="inline-flex shrink-0">

@@ -15,6 +15,8 @@ export type RespuestaRapida = {
   adjuntos?: AdjuntoRespuesta[];
   /** 0073 — v7: el agente la puede mandar armada. */
   paraAgente?: boolean;
+  /** 0086 — v18: los edificios a los que corresponde (vacío = General). */
+  edificioIds?: string[];
 };
 
 /** 0067 — Cuántos archivos caben en una respuesta. */
@@ -107,4 +109,37 @@ export function aplicarRespuesta(
     texto: texto.slice(0, inicio) + insercion + texto.slice(cursor),
     cursor: inicio + insercion.length,
   };
+}
+
+/**
+ * v18 — El orden del menú de respuestas rápidas en un chat con oportunidad:
+ * primero las de sus edificios, después las Generales y al final las de
+ * otros edificios. Sin edificios en el chat, el orden de siempre, sin grupos.
+ */
+export function agruparRespuestas(
+  lista: readonly RespuestaRapida[],
+  edificiosDelChat: readonly string[]
+): { ordenadas: RespuestaRapida[]; grupos: { indice: number; titulo: string }[] } {
+  if (!edificiosDelChat.length) return { ordenadas: [...lista], grupos: [] };
+  const deEste: RespuestaRapida[] = [];
+  const generales: RespuestaRapida[] = [];
+  const otras: RespuestaRapida[] = [];
+  for (const r of lista) {
+    const eds = r.edificioIds ?? [];
+    if (!eds.length) generales.push(r);
+    else if (eds.some((e) => edificiosDelChat.includes(e))) deEste.push(r);
+    else otras.push(r);
+  }
+  const grupos: { indice: number; titulo: string }[] = [];
+  const ordenadas: RespuestaRapida[] = [];
+  for (const [titulo, items] of [
+    ["De este edificio", deEste],
+    ["Generales", generales],
+    ["De otros edificios", otras],
+  ] as const) {
+    if (!items.length) continue;
+    grupos.push({ indice: ordenadas.length, titulo });
+    ordenadas.push(...items);
+  }
+  return { ordenadas, grupos };
 }

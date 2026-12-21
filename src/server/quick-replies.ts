@@ -42,10 +42,19 @@ export const respuestaSchema = z.object({
   texto: z.string().trim().min(1, "el texto no puede ir vacío").max(TEXTO_MAX),
   /** 0073 — v7: el agente la puede mandar. */
   paraAgente: z.boolean().optional(),
+  /** 0086 — v18: los edificios (vacío = General). */
+  edificioIds: z.array(z.string().min(1).max(60)).max(50).optional(),
 });
 
 function aDto(fila: typeof schema.quickReply.$inferSelect): RespuestaRapida {
-  return { id: fila.id, atajo: fila.atajo, texto: fila.texto, adjuntos: fila.adjuntos ?? [], paraAgente: fila.paraAgente };
+  return {
+    id: fila.id,
+    atajo: fila.atajo,
+    texto: fila.texto,
+    adjuntos: fila.adjuntos ?? [],
+    paraAgente: fila.paraAgente,
+    edificioIds: fila.edificioIds ?? [],
+  };
 }
 
 async function filaDe(organizationId: string, id: string) {

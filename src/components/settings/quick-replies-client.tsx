@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Ventana } from "@/components/ui/ventana";
+import { Select } from "@/components/ui/select";
 import {
   normalizarAtajo,
   TEXTO_MAX,
@@ -119,11 +121,18 @@ export function QuickRepliesClient() {
   const [editando, setEditando] = useState<string | null>(null);
   const [atajo, setAtajo] = useState("");
   const [texto, setTexto] = useState("");
+  // v18 — Los edificios de la respuesta (vacío = General).
+  const [edificioIds, setEdificioIds] = useState<string[]>([]);
+  const [edificios, setEdificios] = useState<{ id: string; nombre: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   const cargar = useCallback(async () => {
-    const res = await fetch("/api/quick-replies").catch(() => null);
+    const [res, ed] = await Promise.all([
+      fetch("/api/quick-replies").catch(() => null),
+      fetch("/api/edificios").catch(() => null),
+    ]);
+    if (ed?.ok) setEdificios(((await ed.json()) as { edificios?: { id: string; nombre: string }[] }).edificios ?? []);
     if (!res?.ok) return;
     const d = (await res.json()) as { respuestas: RespuestaRapida[]; puedeEditar: boolean };
     setLista(d.respuestas);
@@ -138,6 +147,7 @@ export function QuickRepliesClient() {
     setEditando(r?.id ?? "");
     setAtajo(r?.atajo ?? "");
     setTexto(r?.texto ?? "");
+    setEdificioIds(r?.edificioIds ?? []);
     setError(null);
   }
 
@@ -148,7 +158,7 @@ export function QuickRepliesClient() {
     const res = await fetch(nueva ? "/api/quick-replies" : `/api/quick-replies/${editando}`, {
       method: nueva ? "POST" : "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ atajo, texto }),
+      body: JSON.stringify({ atajo, texto, edificioIds }),
     }).catch(() => null);
     setGuardando(false);
     if (!res?.ok) {
@@ -177,6 +187,21 @@ export function QuickRepliesClient() {
   }
 
   const atajoFinal = normalizarAtajo(atajo);
+  // v18 — La lista agrupada: Generales y después cada edificio.
+  const nombreEdificio = (id: string) => edificios.find((e) => e.id === id)?.nombre ?? "Edificio";
+  const grupos: { titulo: string; items: RespuestaRapida[] }[] = [];
+  if (lista) {
+    const generales = lista.filter((r) => !(r.edificioIds ?? []).length);
+    if (generales.length) grupos.push({ titulo: "Generales", items: generales });
+    for (const e of edificios) {
+      const items = lista.filter((r) => (r.edificioIds ?? []).includes(e.id));
+      if (items.length) grupos.push({ titulo: e.nombre, items });
+    }
+    const huerfanas = lista.filter(
+      (r) => (r.edificioIds ?? []).length && !(r.edificioIds ?? []).some((id) => edificios.some((e) => e.id === id))
+    );
+    if (huerfanas.length) grupos.push({ titulo: "Otros edificios", items: huerfanas });
+  }
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -200,11 +225,18 @@ export function QuickRepliesClient() {
           ) : lista.length === 0 && editando === null ? (
             <p className="text-sm text-text-2">Aún no hay respuestas rápidas.</p>
           ) : (
+            <div className="space-y-4">
+            {grupos.map((g) => (
+            <section key={g.titulo}>
+            <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.titulo}</p>
             <ul className="divide-y rounded-md border">
-              {lista.map((r) => (
-                <li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
+              {g.items.map((r) => (
+                <li key={`${g.titulo}-${r.id}`} className="flex items-start gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="font-mono text-[13px] font-semibold">/{r.atajo}</p>
+                    {(r.edificioIds ?? []).length > 1 && (
+                      <p className="text-[11.5px] text-text-3">{(r.edificioIds ?? []).map(nombreEdificio).join(" · ")}</p>
+                    )}
                     <p className="whitespace-pre-wrap break-words text-sm text-text-2">{r.texto}</p>
                     <Adjuntos respuesta={r} puedeEditar={puedeEditar} onCambio={() => void cargar()} />
                     {/* v7 — El agente la puede mandar armada (con sus fotos y videos). */}
@@ -232,16 +264,25 @@ export function QuickRepliesClient() {
                 </li>
               ))}
             </ul>
+            </section>
+            ))}
+            </div>
           )}
 
-          {puedeEditar && editando === null && (
+          {puedeEditar && (
             <Button variant="outline" size="sm" onClick={() => abrir(null)}>
               <Plus className="h-4 w-4" /> Nueva respuesta
             </Button>
           )}
 
+          {/* v18 — Crear y editar, en una ventana. */}
           {editando !== null && (
-            <div className="space-y-3 rounded-md border bg-subtle p-3" data-testid="form-respuesta">
+            <Ventana
+              titulo={editando === "" ? "Nueva respuesta rápida" : `Editar /${atajoFinal || "respuesta"}`}
+              onCerrar={() => !guardando && setEditando(null)}
+              className="sm:max-w-lg"
+            >
+            <div className="space-y-3" data-testid="form-respuesta">
               <div className="space-y-1.5">
                 <Label htmlFor="qr-atajo">Atajo</Label>
                 <Input
@@ -268,6 +309,26 @@ export function QuickRepliesClient() {
                   placeholder="Abrimos de lunes a sábado de 8:00 a 19:00."
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label>Edificios</Label>
+                <Select
+                  multiple
+                  aria-label="Edificios de la respuesta"
+                  values={edificioIds}
+                  onValuesChange={setEdificioIds}
+                  placeholder="General (todos los edificios)"
+                  className="h-auto min-h-9 w-full"
+                >
+                  {edificios.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.nombre}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-text-3">
+                  En un chat de esos edificios aparece primero. Sin edificio, es General.
+                </p>
+              </div>
               {error && (
                 <p role="alert" className="text-xs text-destructive">
                   {error}
@@ -282,6 +343,7 @@ export function QuickRepliesClient() {
                 </Button>
               </div>
             </div>
+            </Ventana>
           )}
         </CardContent>
       </Card>
